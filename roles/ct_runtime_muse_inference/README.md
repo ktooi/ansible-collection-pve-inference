@@ -61,13 +61,56 @@ The install task gives stalled connections 120 seconds and enables download
 resumption within a single pip invocation on pip 25.1 or later. A server that
 cannot serve byte ranges may send the whole wheel again. Older pip versions
 ignore `PIP_RESUME_RETRIES`. The role also retries the installation once after
-an interrupted transfer, timeout or refused connection. A fresh invocation
+an interrupted transfer, timeout, temporary DNS failure or refused connection. A fresh invocation
 can reuse cached packages but may need to start the partial file over.
 
-If failures persist, check HTTPS access from the CT to both `pypi.org` and
-`files.pythonhosted.org` or to your configured mirror. Repeated connection
-refusals can indicate an egress or proxy problem. These settings apply only
-to package installation. Model downloads use the Muse CLI.
+If pip reports `Temporary failure in name resolution` or `Connection refused`,
+test the index and the file host from inside the CT. FastAPI version
+backtracking can also occur when pip cannot read a dependency's index page.
+
+```sh
+for url in https://pypi.org/simple/typing-extensions/ https://files.pythonhosted.org/; do
+  curl -sSI --max-time 15 -o /dev/null -w '%{http_code}\n' "$url"
+  RES_OPTIONS=single-request-reopen curl -sSI --max-time 15 -o /dev/null -w '%{http_code}\n' "$url"
+done
+```
+
+An HTTP response from the file host confirms connectivity to that host.
+If the second probe consistently resolves failures, add `RES_OPTIONS` alongside
+any GPU settings in your existing environment mapping.
+
+```yaml
+ct_runtime_muse_inference_environment:
+  RES_OPTIONS: single-request-reopen
+```
+
+This [glibc resolver option](../../docs/troubleshooting-hf-network.md) applies to
+the Muse probes, pull, service and pip. Only `RES_OPTIONS` from this mapping
+is passed to the privileged pip task. The role leaves CT-wide DNS settings
+unchanged. If both probes fail, check CT DNS, firewall and proxy settings.
+
+### Install Python packages without CT access to PyPI
+
+On a connected machine matching the CT's Python, architecture and Linux ABI,
+collect the pinned package and all its dependencies in an empty directory.
+
+```sh
+mkdir muse-wheels
+python3 -m pip download --only-binary=:all: -d muse-wheels muse-inference==0.1.0rc7
+(cd muse-wheels && sha256sum *.whl > SHA256SUMS)
+```
+
+Transfer the directory to a trusted, root-controlled location on the CT.
+Verify it with `(cd /opt/muse-wheels && sha256sum -c SHA256SUMS)`, then set
+the following host variable and rerun the playbook.
+
+```yaml
+ct_runtime_muse_inference_pip_wheelhouse: /opt/muse-wheels
+```
+
+This selects `--no-index` and wheels only. Missing packages fail the install.
+APT and initial model downloads still need their own sources. For local model
+files see the CUDA export instructions below.
 
 ## Model sources
 
@@ -117,6 +160,7 @@ take precedence. No shell command or generic launcher argument string is evaluat
 | `pip_retries` | `8` | Connection retries per pip request |
 | `pip_resume_retries` | `5` | Attempts to resume or restart a partial download on supported pip versions |
 | `pip_install_retries` | `1` | Additional Ansible attempts after transfer errors. Set to zero to disable task retries. |
+| `pip_wheelhouse` | empty | Absolute directory of trusted wheels on the CT. Empty uses the configured pip index. |
 | `model` | `glimmer_1_5` | Catalog name or local tokenizer profile, also accepts `glimmer_1_0` |
 | `variant` | empty | Automatic catalog selection or explicit CUDA variant |
 | `local_model`, `tokenizer` | empty | Local program and optional absolute tokenizer directory. Bundled tokenizer follows the profile. |

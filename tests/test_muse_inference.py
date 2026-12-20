@@ -110,6 +110,8 @@ selection.write_text(json.dumps(sys.argv[1:]))
         for values in [dict(port=65536), dict(concurrency=65), dict(version='latest'),
                        dict(pip_timeout=0), dict(pip_retries=-1), dict(pip_resume_retries=True),
                        dict(pip_install_retries=-1),
+                       dict(pip_wheelhouse='https://invalid.example/wheels'),
+                       dict(pip_wheelhouse='/opt/wheels/../untrusted'),
                        dict(dflash='false'), dict(variant='metal-int4-text'),
                        dict(local_model='/tmp/a.pte', variant='cuda-int4-text'),
                        dict(service_name='../other.service'), dict(environment={'HF_TOKEN': 'bad'}),
@@ -161,7 +163,7 @@ selection.write_text(json.dumps(sys.argv[1:]))
         self.assertIn('StandardOutput=append:', self.unit.read_text())
         self.assertFalse(self.selection.exists())
 
-    def test_pip_retries_interrupted_downloads_and_preserves_failures(self):
+    def prepare_pip_fixture(self):
         # Exercise the actual Ansible pip module without contacting a package index.
         tasks = yaml.safe_load((self.role / 'tasks/main.yml').read_text())
         deploy = next(task['block'] for task in tasks if 'block' in task)
@@ -174,7 +176,8 @@ import json, os, sys
 from pathlib import Path
 root = Path(__file__).parent
 with (root / 'calls').open('a') as log:
-    print(json.dumps([sys.argv[1:], os.getenv('PIP_RESUME_RETRIES')]), file=log)
+    print(json.dumps([sys.argv[1:], os.getenv('PIP_RESUME_RETRIES'),
+                      os.getenv('RES_OPTIONS'), os.getenv('MUSE_FIXTURE')]), file=log)
 errors = root / 'errors'
 if errors.read_text():
     message, _, rest = errors.read_text().partition('\\n')
@@ -183,14 +186,18 @@ if errors.read_text():
 print('Successfully installed muse-inference-0.1.0rc7')
 """)
         pip.chmod(0o755)
-        calls, errors = pip.parent / 'calls', pip.parent / 'errors'
+        return pip.parent / 'calls', pip.parent / 'errors'
+
+    def test_pip_retries_interrupted_downloads_and_preserves_failures(self):
+        calls, errors = self.prepare_pip_fixture()
         errors.write_text('error: incomplete-download')
         result = self.play('settings', 'install_fixture')
         self.assertEqual(result.count('RESTART MUSE'), 1, result)
         attempts = [json.loads(line) for line in calls.read_text().splitlines()]
         self.assertEqual(len(attempts), 2)
-        for args, resume in attempts:
+        for args, resume, _, _ in attempts:
             self.assertIn('--only-binary=muse-inference', args)
+            self.assertNotIn('--no-index', args)
             self.assertIn('muse-inference==0.1.0rc7', args)
             self.assertEqual(args[args.index('--timeout') + 1], '120')
             self.assertEqual(args[args.index('--retries') + 1], '8')
@@ -205,10 +212,33 @@ print('Successfully installed muse-inference-0.1.0rc7')
                 self.assertIn(message, result)
                 self.assertNotIn('RESTART MUSE', result)
                 self.assertEqual(len(calls.read_text().splitlines()), count)
-                args, resume = json.loads(calls.read_text().splitlines()[0])
+                args, resume, _, _ = json.loads(calls.read_text().splitlines()[0])
                 self.assertEqual(args[args.index('--timeout') + 1], '60')
                 self.assertEqual(args[args.index('--retries') + 1], '0')
                 self.assertEqual(resume, '0')
+
+    def test_pip_dns_retry_only_inherits_requested_resolver_options(self):
+        calls, errors = self.prepare_pip_fixture()
+        errors.write_text('[Errno -3] Temporary failure in name resolution')
+        self.play('settings', 'install_fixture',
+                  environment={'RES_OPTIONS': 'single-request-reopen', 'MUSE_FIXTURE': 'runtime'})
+        attempts = [json.loads(line) for line in calls.read_text().splitlines()]
+        self.assertEqual(len(attempts), 2)
+        for _, _, options, runtime in attempts:
+            self.assertEqual(options, 'single-request-reopen')
+            self.assertIsNone(runtime)
+
+    def test_local_wheelhouse_disables_index_and_requires_binary_dependencies(self):
+        calls, errors = self.prepare_pip_fixture()
+        errors.write_text('')
+        wheels = self.root / 'wheels'
+        wheels.mkdir()
+        self.play('settings', 'install_fixture', pip_wheelhouse=str(wheels))
+        args = json.loads(calls.read_text())[0]
+        self.assertIn('--no-index', args)
+        self.assertIn('--only-binary=:all:', args)
+        self.assertEqual(args[args.index('--find-links') + 1], str(wheels))
+        self.assertIn('muse-inference==0.1.0rc7', args)
 
     def test_minimal_ct_installs_sudo_before_service_user_tasks(self):
         # Root SSH can run administrative tasks without sudo, but become_user needs it.

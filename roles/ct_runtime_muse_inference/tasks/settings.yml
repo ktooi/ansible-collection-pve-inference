@@ -29,11 +29,10 @@
   ansible.builtin.assert:
     that:
       - item is string and item is match('^/([a-zA-Z0-9_-][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\Z')
-  loop:
-    - "{{ ct_runtime_muse_inference_home }}"
-    - "{{ ct_runtime_muse_inference_hf_cache_dir }}"
-    - "{{ ct_runtime_muse_inference_venv }}"
-    - "{{ ct_runtime_muse_inference_config_dir }}"
+  loop: >-
+    {{ [ct_runtime_muse_inference_home, ct_runtime_muse_inference_hf_cache_dir,
+        ct_runtime_muse_inference_venv, ct_runtime_muse_inference_config_dir]
+       + ([ct_runtime_muse_inference_pip_wheelhouse] if ct_runtime_muse_inference_pip_wheelhouse != '' else []) }}
 
 - name: Check Muse checkpoint, listener and serving limits
   ansible.builtin.assert:

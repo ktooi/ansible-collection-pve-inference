@@ -59,19 +59,26 @@
         name: muse-inference
         version: "{{ ct_runtime_muse_inference_version }}"
         extra_args: >-
+          {% if ct_runtime_muse_inference_pip_wheelhouse %}
+          --no-index --find-links {{ ct_runtime_muse_inference_pip_wheelhouse | quote }} --only-binary=:all:
+          {% else %}
           --only-binary=muse-inference
+          {% endif %}
           --timeout {{ ct_runtime_muse_inference_pip_timeout }}
           --retries {{ ct_runtime_muse_inference_pip_retries }}
         state: present
       # Older pip ignores this environment variable but rejects --resume-retries.
-      environment:
-        PIP_RESUME_RETRIES: "{{ ct_runtime_muse_inference_pip_resume_retries | string }}"
+      # Only share the resolver option with root's pip, never the full service environment.
+      environment: >-
+        {{ {'PIP_RESUME_RETRIES': ct_runtime_muse_inference_pip_resume_retries | string}
+           | combine({'RES_OPTIONS': ct_runtime_muse_inference_environment.RES_OPTIONS}
+                     if 'RES_OPTIONS' in ct_runtime_muse_inference_environment else {}) }}
       register: ct_runtime_muse_inference_install
       retries: "{{ ct_runtime_muse_inference_pip_install_retries }}"
       until: >-
         ct_runtime_muse_inference_install is succeeded or
         ct_runtime_muse_inference_install.msg | default('') is not
-        search('(?i)incomplete-download|ReadTimeoutError|read timed out|connection (broken|reset|refused)')
+        search('(?i)incomplete-download|ReadTimeoutError|read timed out|connection (broken|reset|refused)|temporary failure in name resolution')
       notify: Restart Muse Inference
 
     - name: Prepare the selected Muse export

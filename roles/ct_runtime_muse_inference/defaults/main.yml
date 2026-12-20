@@ -10,6 +10,8 @@ ct_runtime_muse_inference_pip_timeout: 120
 ct_runtime_muse_inference_pip_retries: 8
 ct_runtime_muse_inference_pip_resume_retries: 5
 ct_runtime_muse_inference_pip_install_retries: 1
+# Absolute directory of trusted wheels on the CT. Empty uses the configured index.
+ct_runtime_muse_inference_pip_wheelhouse: ""
 ct_runtime_muse_inference_service_name: muse-inference.service
 ct_runtime_muse_inference_config_dir: /etc/muse-inference
 ct_runtime_muse_inference_systemd_restart: on-failure
