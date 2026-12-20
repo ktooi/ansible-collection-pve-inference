@@ -34,9 +34,9 @@
           ansible.builtin.include_role:
             name: ktooi.pve_inference.ct_runtime_common
 
-    - name: Support unprivileged Ansible tasks and pip package checks
+    - name: Install prerequisites for switching to the Muse user and checking packages
       ansible.builtin.apt:
-        name: [acl, python3-packaging]
+        name: [acl, sudo, python3-packaging]
         state: present
 
     - name: Grant the service account requested GPU groups

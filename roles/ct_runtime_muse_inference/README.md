@@ -8,6 +8,10 @@ GPU deployment validation is pending.
 ## Prerequisites
 
 - Debian 12/13 or Ubuntu 24.04 on x86-64 with systemd, Python 3.11+ and glibc 2.34+.
+- Connect as root or with working administrative access. The role installs
+  `sudo` inside the CT before Ansible switches to the Muse user for GPU checks,
+  catalog pulls and local file checks. This also covers minimal CTs accessed
+  over root SSH. The Muse user receives no sudo privileges.
 - A host driver supporting CUDA 13.2, with working NVIDIA device nodes, driver
   libraries and permissions **inside the CT**. The wheel bundles its worker and
   CUDA runtime. The role leaves the host driver and toolkit alone.

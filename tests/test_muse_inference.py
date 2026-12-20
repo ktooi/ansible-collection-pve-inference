@@ -13,6 +13,7 @@ import tempfile
 import threading
 import tomllib
 import unittest
+from unittest.mock import patch
 
 import yaml
 
@@ -157,6 +158,31 @@ selection.write_text(json.dumps(sys.argv[1:]))
         self.assertEqual(config['prefix_cache_entries'], 0)
         self.assertIn('StandardOutput=append:', self.unit.read_text())
         self.assertFalse(self.selection.exists())
+
+    def test_minimal_ct_installs_sudo_before_service_user_tasks(self):
+        # Root SSH can run administrative tasks without sudo, but become_user needs it.
+        tasks = yaml.safe_load((self.role / 'tasks/main.yml').read_text())
+        deploy = next(task['block'] for task in tasks if 'block' in task)
+        probe = next(i for i, task in enumerate(deploy)
+                     if task.get('ansible.builtin.import_tasks') == 'preflight.yml')
+        self.assertTrue(deploy[probe]['become'])
+        self.assertEqual(deploy[probe]['become_user'], '{{ ct_runtime_muse_inference_user }}')
+        packages = [task['ansible.builtin.apt'] for task in deploy[:probe]
+                    if 'ansible.builtin.apt' in task]
+        self.assertTrue(any('sudo' in apt['name'] and apt['state'] == 'present' for apt in packages))
+
+    def test_inventory_reports_command_failures_and_rejects_empty_success(self):
+        tool = self.venv / 'bin/nvidia-smi'
+        path = str(tool.parent) + os.pathsep + os.environ['PATH']
+        with patch.dict(os.environ, PATH=path):
+            tool.write_text('#!/bin/sh\necho "NVML fixture failure" >&2\nexit 1\n')
+            tool.chmod(0o755)
+            output = self.play('preflight', success=False)
+            self.assertIn('NVML fixture failure', output)
+            self.assertNotIn('failed_when_result', output)
+            tool.write_text('#!/bin/sh\nexit 0\n')
+            output = self.play('preflight', success=False)
+            self.assertIn('nvidia-smi -L returned no GPUs', output)
 
     def test_driver_probe_rejects_old_drivers_and_invisible_devices(self):
         probe = runpy.run_path(str(self.role / 'files/check_cuda.py'))['check_cuda']

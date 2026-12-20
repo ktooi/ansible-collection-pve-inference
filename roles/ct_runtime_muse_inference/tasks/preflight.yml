@@ -1,11 +1,18 @@
 ---
 - name: Check NVIDIA inventory under the service account
-  ansible.builtin.command:
-    argv: [nvidia-smi, -L]
-  register: ct_runtime_muse_inference_inventory
-  failed_when: ct_runtime_muse_inference_inventory.rc != 0 or ct_runtime_muse_inference_inventory.stdout is not search('(?m)^GPU [0-9]+:')
-  changed_when: false
   when: ct_runtime_muse_inference_require_nvidia_smi
+  block:
+    - name: List GPUs visible to the Muse user
+      ansible.builtin.command:
+        argv: [nvidia-smi, -L]
+      register: ct_runtime_muse_inference_inventory
+      changed_when: false
+
+    - name: Require at least one GPU in the inventory
+      ansible.builtin.assert:
+        that:
+          - ct_runtime_muse_inference_inventory.stdout is search('(?m)^GPU [0-9]+:')
+        fail_msg: "nvidia-smi -L returned no GPUs for {{ ct_runtime_muse_inference_user }}. Check CT device access and group membership."
 
 - name: Probe wheel compatibility and the first visible CUDA device
   ansible.builtin.command:
