@@ -1,0 +1,53 @@
+---
+- name: Prepare the Muse configuration directory
+  ansible.builtin.file:
+    path: "{{ ct_runtime_muse_inference_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ ct_runtime_muse_inference_group }}"
+    mode: '0750'
+
+- name: Validate and install Muse settings using the installed wheel
+  ansible.builtin.template:
+    src: muse.toml.j2
+    dest: "{{ ct_runtime_muse_inference_config_dir }}/muse.toml"
+    owner: root
+    group: "{{ ct_runtime_muse_inference_group }}"
+    mode: '0640'
+    validate: >-
+      {{ ct_runtime_muse_inference_venv }}/bin/python -c
+      'import sys, pathlib, muse_inference.config as config; config.load_settings({}, pathlib.Path(sys.argv[1]))' %s
+  notify: Restart Muse Inference
+
+- name: Install the private Muse environment
+  ansible.builtin.template:
+    src: muse.env.j2
+    dest: "{{ ct_runtime_muse_inference_config_dir }}/muse.env"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  diff: false
+  notify: Restart Muse Inference
+
+- name: Install the Muse systemd unit
+  ansible.builtin.template:
+    src: muse.service.j2
+    dest: "/etc/systemd/system/{{ ct_runtime_muse_inference_service_name }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart Muse Inference
+
+- name: Apply Muse changes before checking the API
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Muse
+  ansible.builtin.systemd_service:
+    name: "{{ ct_runtime_muse_inference_service_name }}"
+    enabled: true
+    state: started
+
+- name: Verify Muse readiness
+  ansible.builtin.import_tasks: readiness.yml
+  when: ct_runtime_muse_inference_check_ready

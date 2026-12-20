@@ -1,0 +1,73 @@
+---
+- name: Select a Muse catalog export under the service account
+  become: true
+  become_user: "{{ ct_runtime_muse_inference_user }}"
+  when: ct_runtime_muse_inference_local_model == ''
+  vars:
+    selection_path: "{{ ct_runtime_muse_inference_env.XDG_DATA_HOME }}/muse-inference/default-model"
+  block:
+    - name: Record the prior model selection
+      ansible.builtin.stat:
+        path: "{{ selection_path }}"
+      register: ct_runtime_muse_inference_previous
+
+    - name: Pull or verify the cached Muse export
+      ansible.builtin.command:
+        argv: >-
+          {{ [ct_runtime_muse_inference_venv ~ '/bin/muse-inference', 'pull', ct_runtime_muse_inference_model]
+             + (['--variant', ct_runtime_muse_inference_variant] if ct_runtime_muse_inference_variant else []) }}
+      environment: >-
+        {{ ct_runtime_muse_inference_env | combine({'HF_TOKEN': ct_runtime_muse_inference_hf_token} if ct_runtime_muse_inference_hf_token else {}) }}
+      register: ct_runtime_muse_inference_pull
+      changed_when: "'Using downloaded model:' not in ct_runtime_muse_inference_pull.stdout"
+      no_log: "{{ ct_runtime_muse_inference_hf_token | length > 0 }}"
+      notify: Restart Muse Inference
+
+    # A different variant may already be cached. Compare content, not timestamps.
+    - name: Detect a changed selection even for an offline cache hit
+      ansible.builtin.stat:
+        path: "{{ selection_path }}"
+      register: ct_runtime_muse_inference_selected
+      failed_when: ct_runtime_muse_inference_selected.stat.checksum is not defined
+      changed_when: ct_runtime_muse_inference_previous.stat.checksum | default('') != ct_runtime_muse_inference_selected.stat.checksum | default('')
+      notify: Restart Muse Inference
+
+- name: Prepare a local CUDA export
+  when: ct_runtime_muse_inference_local_model != ''
+  block:
+    - name: Manage only this runtime's artifacts
+      when: ct_runtime_muse_inference_artifacts | length > 0
+      vars:
+        ct_model_artifacts: "{{ ct_runtime_muse_inference_artifacts }}"
+        ct_model_artifacts_owner: "{{ ct_runtime_muse_inference_user }}"
+        ct_model_artifacts_group: "{{ ct_runtime_muse_inference_group }}"
+        ct_model_artifacts_notify: [Restart Muse Inference]
+      block:
+        - name: Reject conflicting global artifact extra-vars
+          ansible.builtin.assert:
+            that:
+              - ct_model_artifacts == ct_runtime_muse_inference_artifacts
+              - ct_model_artifacts_owner == ct_runtime_muse_inference_user
+              - ct_model_artifacts_group == ct_runtime_muse_inference_group
+              - ct_model_artifacts_notify == ['Restart Muse Inference']
+          no_log: true
+
+        - name: Install checksum-pinned Muse files
+          ansible.builtin.include_role:
+            name: ktooi.pve_inference.ct_model_artifacts
+
+    - name: Inspect the local program and its CUDA data as the Muse user
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: true
+        get_checksum: false
+        get_mime: false
+      become: true
+      become_user: "{{ ct_runtime_muse_inference_user }}"
+      register: ct_runtime_muse_inference_export
+      failed_when: >-
+        not (ct_runtime_muse_inference_export.stat.isreg | default(false) and
+             ct_runtime_muse_inference_export.stat.readable | default(false) and ct_runtime_muse_inference_export.stat.size > 0)
+      loop:
+        - "{{ ct_runtime_muse_inference_local_model }}"
+        - "{{ ct_runtime_muse_inference_local_model | dirname }}/aoti_cuda_blob.ptd"

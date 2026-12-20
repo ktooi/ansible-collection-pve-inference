@@ -1,0 +1,14 @@
+---
+# CT host vars for the pinned CUDA wheel. Choose a GPU visible inside this CT.
+ct_runtime_muse_inference_model: glimmer_1_5
+ct_runtime_muse_inference_variant: cuda-int4-text-vision
+ct_runtime_muse_inference_environment:
+  CUDA_VISIBLE_DEVICES: "0"
+ct_runtime_muse_inference_bind_host: 127.0.0.1
+ct_runtime_muse_inference_port: 8100
+ct_runtime_muse_inference_context_length: 8192
+ct_runtime_muse_inference_concurrency: 1
+ct_runtime_muse_inference_check_inference: true
+
+ct_validate_check_service_name: muse-inference.service
+ct_validate_check_api_url: http://127.0.0.1:8100/health

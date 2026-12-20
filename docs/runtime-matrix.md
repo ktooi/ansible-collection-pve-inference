@@ -5,6 +5,7 @@
 | 9.1.x  | NVIDIA | vLLM    | Supported   | Main production path |
 | 8.x    | NVIDIA | vLLM    | Supported   | Compatibility path |
 | 9.0.x  | NVIDIA | vLLM    | Best-effort | Validate before production use |
+| 9.1.x  | NVIDIA | [Muse Inference](../roles/ct_runtime_muse_inference/README.md) | Deployment pending | Glimmer 1.5/1.0 CUDA wheel, driver supporting CUDA 13.2 |
 | 9.1.x  | NVIDIA | SGLang  | Planned     | Role available; validation in progress |
 | 9.1.x  | NVIDIA | TGI     | Planned     | Role available; validation in progress |
 | 9.1.x  | NVIDIA | Ollama  | Planned     | Role available; validation in progress |

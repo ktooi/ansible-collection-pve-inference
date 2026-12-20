@@ -1,0 +1,6 @@
+---
+- name: Restart Muse Inference
+  ansible.builtin.systemd_service:
+    name: "{{ ct_runtime_muse_inference_service_name }}"
+    daemon_reload: true
+    state: restarted

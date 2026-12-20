@@ -1,0 +1,19 @@
+---
+# Distribution releases shipping a compatible system Python and glibc.
+ct_runtime_muse_inference_guests:
+  Debian: ['12', '13']
+  Ubuntu: ['24']
+
+# CUDA catalog in the pinned PyPI wheel. Empty variant delegates to pull.
+ct_runtime_muse_inference_variants:
+  glimmer_1_5:
+    - cuda-int4-text
+    - cuda-int4-text-vision
+    - cuda-nvfp4-text
+    - cuda-nvfp4-text-vision
+  glimmer_1_0:
+    - muse-glimmer-k-quant-17G-131056-text-image-dflash2-cuda
+    - muse-glimmer-k-quant-17G-131056-text-dflash2-cuda
+    - muse-glimmer-k-quant-dynamic-131056-text-dflash2-cuda
+    - muse-glimmer-k-quant-17G-128K-text-solo-cuda
+    - muse-glimmer-k-quant-dynamic-128K-text-solo-cuda

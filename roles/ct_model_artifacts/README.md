@@ -6,7 +6,9 @@ Existing files with matching checksums are reused; replacements use a temporary
 file in the destination directory and are installed after checksum verification.
 
 `ct_runtime_vllm` invokes this role automatically before configuring its service.
-Other runtimes can include it explicitly after their runtime user exists.
+For local CUDA exports, `ct_runtime_muse_inference` supplies its own account,
+restart handler and `ct_runtime_muse_inference_artifacts` list. Catalog pulls
+use the Muse CLI and its own cache.
 
 ## Variables
 

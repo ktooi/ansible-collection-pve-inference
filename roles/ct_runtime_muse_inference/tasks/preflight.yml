@@ -1,0 +1,29 @@
+---
+- name: Check NVIDIA inventory under the service account
+  ansible.builtin.command:
+    argv: [nvidia-smi, -L]
+  register: ct_runtime_muse_inference_inventory
+  failed_when: ct_runtime_muse_inference_inventory.rc != 0 or ct_runtime_muse_inference_inventory.stdout is not search('(?m)^GPU [0-9]+:')
+  changed_when: false
+  when: ct_runtime_muse_inference_require_nvidia_smi
+
+- name: Probe wheel compatibility and the first visible CUDA device
+  ansible.builtin.command:
+    argv:
+      - "{{ ct_runtime_muse_inference_venv }}/bin/python"
+      - -c
+      - "{{ lookup('ansible.builtin.file', 'check_cuda.py') }}"
+    expand_argument_vars: false
+  register: ct_runtime_muse_inference_cuda
+  changed_when: false
+
+- name: Check Glimmer 1.5 CUDA export compatibility before downloads
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_muse_inference_cuda.stdout | int >= 80
+      - "'nvfp4' not in ct_runtime_muse_inference_variant or ct_runtime_muse_inference_cuda.stdout | int == 120"
+      - ct_runtime_muse_inference_cuda.stdout | int <= 120 or ct_runtime_muse_inference_variant != ''
+    fail_msg: >-
+      Found SM{{ ct_runtime_muse_inference_cuda.stdout }}. Glimmer 1.5 INT4 needs SM80+, NVFP4 needs SM120.
+      Select an explicit INT4 variant on SM121 or newer.
+  when: ct_runtime_muse_inference_model == 'glimmer_1_5' and ct_runtime_muse_inference_local_model == ''

@@ -1,0 +1,142 @@
+# Role `ct_runtime_muse_inference`
+
+Deploy [Meta Muse Inference](https://github.com/meta-models/muse-inference/tree/v0.1.0rc7)
+as a systemd service in an existing NVIDIA CT. The role installs the Linux CUDA
+wheel and serves Glimmer 1.5 or 1.0 through the OpenAI-compatible chat API.
+GPU deployment validation is pending.
+
+## Prerequisites
+
+- Debian 12/13 or Ubuntu 24.04 on x86-64 with systemd, Python 3.11+ and glibc 2.34+.
+- A host driver supporting CUDA 13.2, with working NVIDIA device nodes, driver
+  libraries and permissions **inside the CT**. The wheel bundles its worker and
+  CUDA runtime. The role leaves the host driver and toolkit alone.
+- Free GPU memory for the selected export, context and concurrent sessions.
+  Check both CT disk space and the [backing storage pool](../../docs/troubleshooting-ct-storage.md).
+  Provide guest access to APT, PyPI and, for initial catalog downloads, Hugging Face.
+  Follow the model publisher's license and access requirements.
+- Use a dedicated CT or separate port, account, paths and GPU allocation. Muse and
+  vLLM both default to port 8000. Selecting a GPU does not reserve VRAM.
+
+## Deploy
+
+The [playbook](../../playbooks/runtime_muse_inference.yml) uses this role directly.
+It invokes `ct_runtime_common` with its own account, directories and venv.
+
+```yaml
+- hosts: ct_targets
+  become: true
+  roles:
+    - role: ktooi.pve_inference.ct_runtime_muse_inference
+      vars:
+        ct_runtime_muse_inference_variant: cuda-int4-text
+        ct_runtime_muse_inference_concurrency: 1
+```
+
+For a vision-capable deployment, copy [the example](../../examples/muse-inference/glimmer-vision.yml)
+to the target CT's host vars. It selects port 8100 and enables a text generation
+probe. Target only the intended CT.
+
+```sh
+ansible-playbook -i inventory.ini playbooks/runtime_muse_inference.yml --limit muse-ct --check
+ansible-playbook -i inventory.ini playbooks/runtime_muse_inference.yml --limit muse-ct
+ansible-playbook -i inventory.ini playbooks/validate.yml --limit muse-ct
+```
+
+Check mode validates declarations without installing packages or contacting the
+Hub. On deployment the role checks GPU access as the service account, installs
+the pinned wheel, prepares the export and validates the generated TOML with
+that wheel. Package, selection, managed asset, environment and configuration
+changes notify one restart before readiness checks. Reapply after changing
+settings. Removing an entry does not delete cached models or old service units.
+
+## Model sources
+
+**Catalog.** The role runs `muse-inference pull` as the service user on each
+deployment. Muse verifies and reuses complete cached downloads. Switching
+between cached variants updates the saved selection and restarts the service.
+The service runs `muse-inference serve --config …` with the same home, data
+directory, HF cache and GPU visibility. The pinned wheel's Glimmer 1.5 catalog
+follows a release branch on first download. Pinning the package alone does
+not pin a Hub revision.
+
+Glimmer 1.5 accepts `cuda-int4-text` or `cuda-int4-text-vision` on SM80+.
+The corresponding `cuda-nvfp4-*` exports require SM120. Automatic selection
+uses INT4 on SM80–119 and NVFP4 on SM120. Choose INT4 explicitly on SM121+.
+See [the catalog subset](vars/main.yml) for Glimmer 1.0 CUDA variants.
+
+**Local CUDA export.** Set an absolute `.pte` path, keep its matching
+`aoti_cuda_blob.ptd` beside it and supply `pos_embed.bin` for a vision export.
+The program and CUDA data must both be nonempty and readable by the service
+account. Leave `variant` empty. The role skips Hub selection in this mode.
+
+```yaml
+ct_runtime_muse_inference_model: glimmer_1_5
+ct_runtime_muse_inference_local_model: /srv/models/glimmer/model.pte
+ct_runtime_muse_inference_dflash: false
+```
+
+To provision these files during deployment, set `ct_runtime_muse_inference_artifacts`
+to a list of [ct_model_artifacts](../ct_model_artifacts/README.md) entries.
+Use one revision-pinned URL, absolute destination and trusted SHA256 per file.
+Externally replacing unmanaged files at the same paths requires a service restart.
+Enable DFlash only for a compatible export. ROCm `.ptn`, Metal, vLLM LoRA,
+tensor parallelism and vLLM-specific flags are outside this CUDA wheel workflow.
+
+## Configuration
+
+All suffixes below use the prefix `ct_runtime_muse_inference_`.
+[Defaults](defaults/main.yml) take shared `ct_runtime_launcher_` values for
+`model`, `served_model_name`, `bind_host`, `port`, `context_length` and
+`max_num_seqs` (mapped to `concurrency`) when defined. Role-specific settings
+take precedence. No shell command or generic launcher argument string is evaluated.
+
+| Suffix | Default | Meaning |
+|---|---|---|
+| `version` | `0.1.0rc7` | Exact PyPI release. Check the catalog, configuration and pull behavior before changing it. |
+| `model` | `glimmer_1_5` | Catalog name or local tokenizer profile, also accepts `glimmer_1_0` |
+| `variant` | empty | Automatic catalog selection or explicit CUDA variant |
+| `local_model`, `tokenizer` | empty | Local program and optional absolute tokenizer directory. Bundled tokenizer follows the profile. |
+| `artifacts` | `[]` | Managed files for a local export |
+| `served_model_name` | profile ID | API ID, normally `glimmer_1_5` or `muse-glimmer-30B` |
+| `bind_host`, `port` | `127.0.0.1`, `8000` | Listener. Restrict access with a firewall or authenticating proxy before exposing it. |
+| `context_length`, `concurrency` | `8192`, `4` | Tokens per conversation (>1), sessions (1–64) |
+| `default_max_tokens` | `0` | Reply limit if omitted by the client. Zero uses available context. |
+| `prefix_cache_entries`, `prefix_checkpoint_prompt_end` | `8`, `every` | Zero disables caching. Checkpoint on `initial` or `every` turn. |
+| `kv_storage` | empty | Worker default or `fp32`, `q4_gs32_zpf16`, `q4_1` as supported by the chosen worker |
+| `dflash`, `dflash_n_draft` | `null`, `null` | Inherit export defaults or set a boolean and 0–15 draft tokens. Zero uses the export maximum. |
+| `helion_kernels` | `true` | Allow matching CUDA prefill kernels |
+| `user`, `group` | `muse-inference` | Dedicated unprivileged identity |
+| `supplementary_groups` | `[]` | Append existing GPU access groups when required |
+| `home`, `hf_cache_dir` | `/var/lib/muse-inference`, `<home>/huggingface` | Writable service state and HF_HOME |
+| `hf_token` | empty | Optional Vault-backed HF_TOKEN for the pull command only. Omitted from files and masked in task output. |
+| `venv`, `config_dir` | `/opt/muse-inference/venv`, `/etc/muse-inference` | Keep these root-managed paths outside writable service directories. |
+| `environment` | `{}` | Single-line string values such as `CUDA_VISIBLE_DEVICES` or `LD_LIBRARY_PATH`. Keep secrets out. |
+| `require_nvidia_smi` | `true` | Require GPU inventory from `nvidia-smi -L`. CUDA driver initialization is always checked. |
+| `service_name` | `muse-inference.service` | systemd unit |
+| `systemd_restart`, `systemd_restart_sec` | `on-failure`, `5` | Restart policy (`on-failure`, `always`, or quoted `no`) and delay |
+| `systemd_log_to_files` | `false` | Journal by default. If enabled, append to stdout.log and stderr.log in `/var/log/muse-inference`. Configure log rotation separately. |
+| `check_ready` | `true` | Require healthy worker and expected model ID |
+| `readiness_retries`, `readiness_delay`, `readiness_timeout` | `60`, `5`, `5` | Health retries, delay and HTTP timeout in seconds |
+| `check_inference`, `inference_timeout` | `false`, `120` | Optionally require a nonempty chat reply within the timeout in seconds. Requires readiness checks. |
+
+## Verify in the CT
+
+Use the actual port and ID returned by the service. These commands use role defaults.
+
+```sh
+systemctl status muse-inference.service
+journalctl -u muse-inference.service -n 100 --no-pager
+curl -fsS http://127.0.0.1:8000/health
+curl -fsS http://127.0.0.1:8000/v1/models
+curl -fsS http://127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"glimmer_1_5","messages":[{"role":"user","content":"Say hello."}],"reasoning_effort":"low","max_tokens":256}'
+```
+
+For the separate `validate.yml` playbook, set `ct_validate_check_service_name`
+to the Muse unit and `ct_validate_check_api_url` to its health URL. That playbook
+also expects a working GPU command. If driver initialization fails, check the
+CT's device permissions and matching host libraries before retrying. For OOM
+failures first lower concurrency and context. Verify image inputs separately
+for a vision deployment. Reapply unchanged inventory and check for zero changes.

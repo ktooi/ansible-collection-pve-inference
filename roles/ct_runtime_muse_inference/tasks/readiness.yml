@@ -1,0 +1,49 @@
+---
+- name: Resolve the CT-local API address
+  ansible.builtin.set_fact:
+    ct_runtime_muse_inference_api: >-
+      http://{{ ('[' ~ probe_host ~ ']') if ':' in probe_host else probe_host }}:{{ ct_runtime_muse_inference_port | int }}
+  vars:
+    probe_host: "{{ {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(ct_runtime_muse_inference_bind_host, ct_runtime_muse_inference_bind_host) }}"
+
+- name: Wait for a healthy Muse worker
+  ansible.builtin.uri:
+    url: "{{ ct_runtime_muse_inference_api }}/health"
+    use_proxy: false
+    timeout: "{{ ct_runtime_muse_inference_readiness_timeout }}"
+  register: ct_runtime_muse_inference_health
+  until:
+    - ct_runtime_muse_inference_health.status | default(0) == 200
+    - (ct_runtime_muse_inference_health.json | default({})).get('status') == 'ok'
+  retries: "{{ ct_runtime_muse_inference_readiness_retries }}"
+  delay: "{{ ct_runtime_muse_inference_readiness_delay }}"
+
+- name: Check the OpenAI model list for the configured Muse model
+  ansible.builtin.uri:
+    url: "{{ ct_runtime_muse_inference_api }}/v1/models"
+    use_proxy: false
+    timeout: "{{ ct_runtime_muse_inference_readiness_timeout }}"
+  register: ct_runtime_muse_inference_models
+  failed_when: >-
+    ct_runtime_muse_inference_models.status | default(0) != 200 or
+    ct_runtime_muse_inference_served_model_name not in (ct_runtime_muse_inference_models.json.data | default([]) | map(attribute='id') | list)
+
+- name: Optionally exercise Muse chat generation
+  ansible.builtin.uri:
+    url: "{{ ct_runtime_muse_inference_api }}/v1/chat/completions"
+    method: POST
+    use_proxy: false
+    timeout: "{{ ct_runtime_muse_inference_inference_timeout }}"
+    body_format: json
+    body:
+      model: "{{ ct_runtime_muse_inference_served_model_name }}"
+      messages:
+        - role: user
+          content: "Reply with the single word hello."
+      max_tokens: 256
+      reasoning_effort: low
+  register: ct_runtime_muse_inference_chat
+  failed_when: >-
+    ct_runtime_muse_inference_chat.status | default(0) != 200 or
+    ct_runtime_muse_inference_chat.json.choices[0].message.content | default('', true) | trim | length == 0
+  when: ct_runtime_muse_inference_check_inference

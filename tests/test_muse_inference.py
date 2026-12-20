@@ -1,0 +1,235 @@
+"""Exercise Muse role logic locally. No CT, GPU, Hub or systemd is required."""
+
+import ctypes
+import http.server
+import runpy
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import tomllib
+import unittest
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ROLE = 'ct_runtime_muse_inference'
+
+
+class MuseTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='muse-')
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        collection = self.root / 'collections/ansible_collections/ktooi/pve_inference'
+        collection.mkdir(parents=True)
+        (collection / 'plugins').symlink_to(ROOT / 'plugins')
+        (collection / 'roles').mkdir()
+        (collection / 'roles/ct_model_artifacts').symlink_to(ROOT / 'roles/ct_model_artifacts')
+        self.role = collection / 'roles' / ROLE
+        shutil.copytree(ROOT / 'roles' / ROLE, self.role)
+        self.home = self.root / 'home'
+        self.config = self.root / 'etc'
+        self.venv = self.root / 'venv'
+        (self.venv / 'bin').mkdir(parents=True)
+        (self.venv / 'bin/python').symlink_to(sys.executable)
+        self.binary = self.venv / 'bin/muse-inference'
+        self.binary.write_text(f'#!{sys.executable}\n' + """
+import json, os, sys
+from pathlib import Path
+assert sys.argv[1] == 'pull'
+assert os.environ['HF_HOME'] == os.environ['HOME'] + '/huggingface'
+selection = Path(os.environ['XDG_DATA_HOME']) / 'muse-inference/default-model'
+selection.parent.mkdir(parents=True, exist_ok=True)
+if selection.exists():
+    print('Using downloaded model: model.pte')
+print(os.environ.get('HF_TOKEN', ''))
+selection.write_text(json.dumps(sys.argv[1:]))
+""")
+        self.binary.chmod(0o755)
+        self.selection = self.home / '.local/share/muse-inference/default-model'
+        self.unit = self.root / 'muse-inference.service'
+        self.values = {
+            'ansible_python_interpreter': sys.executable, 'ansible_become': False,
+            'ansible_facts': {'distribution': 'Debian', 'distribution_major_version': '12',
+                              'architecture': 'x86_64'},
+            ROLE + '_home': str(self.home), ROLE + '_venv': str(self.venv),
+            ROLE + '_config_dir': str(self.config), ROLE + '_check_ready': False,
+            ROLE + '_readiness_retries': 1, ROLE + '_readiness_delay': 0,
+        }
+        # Keep file modules, notifications and templates. Redirect privileged operations.
+        service = self.role / 'tasks/service.yml'
+        tasks = yaml.safe_load(service.read_text())
+        for task in tasks:
+            if 'ansible.builtin.systemd_service' in task:
+                task.pop('ansible.builtin.systemd_service')
+                task['ansible.builtin.debug'] = {'msg': 'start'}
+            for action in ['ansible.builtin.file', 'ansible.builtin.template']:
+                if action in task:
+                    options = task[action]
+                    options.pop('owner')
+                    options.pop('group')
+                    if options.get('src') == 'muse.service.j2':
+                        options['dest'] = str(self.unit)
+                    # Parse TOML directly in tests without requiring the Linux CUDA wheel.
+                    options.pop('validate', None)
+        service.write_text(yaml.safe_dump(tasks))
+        handlers = self.role / 'handlers/main.yml'
+        restart, = yaml.safe_load(handlers.read_text())
+        self.assertEqual(restart.pop('ansible.builtin.systemd_service')['state'], 'restarted')
+        restart['ansible.builtin.debug'] = {'msg': 'RESTART MUSE'}
+        handlers.write_text(yaml.safe_dump([restart]))
+
+    def play(self, *parts, success=True, check=False, **settings):
+        tasks = [{'ansible.builtin.include_role': {
+            'name': 'ktooi.pve_inference.' + ROLE, 'tasks_from': part,
+        }} for part in parts]
+        play = self.root / 'play.yml'
+        play.write_text(yaml.safe_dump([{
+            'hosts': 'localhost', 'gather_facts': False, 'tasks': tasks,
+            'vars': {**self.values, **{ROLE + '_' + k: v for k, v in settings.items()}},
+        }]))
+        result = subprocess.run(
+            ['ansible-playbook', '-i', 'localhost,', '-c', 'local', str(play)]
+            + (['--check'] if check else []), capture_output=True, text=True, timeout=60,
+            env=dict(os.environ, ANSIBLE_HOME=str(self.root / 'ansible'),
+                     ANSIBLE_COLLECTIONS_PATH=str(self.root / 'collections'),
+                     ANSIBLE_NOCOLOR='1', ANSIBLE_INJECT_FACT_VARS='False'))
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0 if success else 2, output)
+        return output
+
+    def test_check_mode_and_invalid_settings_do_not_touch_the_guest(self):
+        self.assertIn('changed=0', self.play('main', check=True))
+        for values in [dict(port=65536), dict(concurrency=65), dict(version='latest'),
+                       dict(dflash='false'), dict(variant='metal-int4-text'),
+                       dict(local_model='/tmp/a.pte', variant='cuda-int4-text'),
+                       dict(service_name='../other.service'), dict(environment={'HF_TOKEN': 'bad'}),
+                       dict(local_model='/tmp/a.pte', artifacts=[{'checksum': 'bad'}])]:
+            with self.subTest(values=values):
+                self.play('main', check=True, success=False, **values)
+        self.assertFalse(self.home.exists())
+        self.assertFalse(self.config.exists())
+
+    def test_cached_pulls_preserve_selection_and_restart_on_variant_switch(self):
+        options = dict(hf_token='private-fixture', variant='cuda-int4-text',
+                       environment={'CUDA_VISIBLE_DEVICES': '1'})
+        self.values.update(ct_runtime_launcher_context_length=4096,
+                           ct_runtime_launcher_served_model_name='fixture')
+        parts = ('settings', 'models', 'service')
+        first = self.play(*parts, **options)
+        self.assertEqual(first.count('RESTART MUSE'), 1, first)
+        self.assertEqual(json.loads(self.selection.read_text()),
+                         ['pull', 'glimmer_1_5', '--variant', 'cuda-int4-text'])
+        config = tomllib.loads((self.config / 'muse.toml').read_text())
+        self.assertNotIn('model', config)
+        self.assertEqual((config['context'], config['model_id']), (4096, 'fixture'))
+        self.assertNotIn('dflash', config['backends']['cuda'])
+        env = (self.config / 'muse.env').read_text()
+        self.assertIn('CUDA_VISIBLE_DEVICES="1"', env)
+        self.assertIn(f'XDG_DATA_HOME="{self.home}/.local/share"', env)
+        self.assertIn(f'ExecStart={self.binary} serve --config {self.config}/muse.toml', self.unit.read_text())
+        self.assertNotIn('private-fixture', first + env + self.unit.read_text() + str(config))
+        second = self.play(*parts, **options)
+        self.assertIn('changed=0', second)
+        self.assertNotIn('RESTART MUSE', second)
+        options['variant'] = 'cuda-int4-text-vision'
+        self.assertIn('RESTART MUSE', self.play(*parts, **options))
+
+    def test_local_export_needs_cuda_data_and_uses_glimmer_1_0_profile(self):
+        model = self.root / 'text "local".pte'
+        model.write_bytes(b'fixture')
+        options = dict(model='glimmer_1_0', local_model=str(model), dflash=False,
+                       helion_kernels=False, prefix_cache_entries=0, systemd_log_to_files=True)
+        self.assertIn('aoti_cuda_blob.ptd', self.play('settings', 'models', success=False, **options))
+        (self.root / 'aoti_cuda_blob.ptd').write_bytes(b'fixture')
+        self.play('settings', 'models', 'service', **options)
+        config = tomllib.loads((self.config / 'muse.toml').read_text())
+        self.assertEqual(config['model'], str(model))
+        self.assertEqual(config['model_id'], 'muse-glimmer-30B')
+        self.assertEqual(config['tokenizer'], 'tokenizers/glimmer_1_0')
+        self.assertEqual(config['backends']['cuda'], {'dflash': False, 'helion_kernels': False})
+        self.assertEqual(config['prefix_cache_entries'], 0)
+        self.assertIn('StandardOutput=append:', self.unit.read_text())
+        self.assertFalse(self.selection.exists())
+
+    def test_driver_probe_rejects_old_drivers_and_invisible_devices(self):
+        probe = runpy.run_path(str(self.role / 'files/check_cuda.py'))['check_cuda']
+
+        class Driver:
+            def cuInit(self, flags):
+                return 0
+
+            def cuDriverGetVersion(self, ptr):
+                ctypes.cast(ptr, ctypes.POINTER(ctypes.c_int))[0] = self.version
+                return 0
+
+            def cuDeviceGet(self, ptr, index):
+                return 100
+
+        driver = Driver()
+        driver.version = 12080
+        with self.assertRaisesRegex(SystemExit, 'CUDA 13.2'):
+            probe(driver)
+        driver.version = 13020
+        with self.assertRaisesRegex(SystemExit, 'cuDeviceGet failed'):
+            probe(driver)
+
+    def test_cuda_compatibility_stops_pull(self):
+        # Substitute the device probe, leaving the actual command and SM checks intact.
+        (self.role / 'files/check_cuda.py').write_text("print(86)")
+        result = self.play('settings', 'preflight', 'models', require_nvidia_smi=False,
+                           variant='cuda-nvfp4-text', success=False)
+        self.assertIn('Found SM86', result)
+        self.assertFalse(self.selection.exists())
+
+    def test_health_and_served_id_must_both_match(self):
+        responses = {'/health': {'status': 'unavailable'},
+                     '/v1/models': {'data': [{'id': 'other'}]}}
+
+        posts = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                posts.append((self.path, json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
+                self.do_GET()
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps(responses[self.path]).encode())
+
+            def log_message(self, *args):
+                pass
+
+        with http.server.HTTPServer(('127.0.0.1', 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                options = dict(port=server.server_port, bind_host='0.0.0.0')
+                self.assertIn('unavailable', self.play('readiness', success=False, **options))
+                responses['/health']['status'] = 'ok'
+                self.assertIn('other', self.play('readiness', success=False, **options))
+                responses['/v1/models']['data'][0]['id'] = 'glimmer_1_5'
+                self.play('readiness', **options)
+                self.assertEqual(posts, [])
+                chat = '/v1/chat/completions'
+                responses[chat] = {'choices': []}
+                self.play('readiness', success=False, check_inference=True, **options)
+                responses[chat] = {'choices': [{'message': {'content': 'hello'}}]}
+                self.play('readiness', check_inference=True, **options)
+                self.assertEqual(posts[-1][0], chat)
+                self.assertEqual(posts[-1][1]['model'], 'glimmer_1_5')
+            finally:
+                server.shutdown()
+                thread.join()
+
+
+if __name__ == '__main__':
+    unittest.main()

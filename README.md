@@ -55,6 +55,11 @@ flowchart TD
     F --> H[role: ct_runtime_vllm]
     H --> H2[role: ct_model_artifacts]
 
+    P[playbooks/runtime_muse_inference.yml] --> Q[role: ct_runtime_muse_inference]
+    Q --> G
+    Q --> H2[role: ct_model_artifacts]
+    Q --> R[(Muse Inference systemd service)]
+
     I[playbooks/validate.yml] --> J[role: ct_validate]
 
     C --> K[(PVE host GPU ready)]
@@ -514,6 +519,7 @@ Detailed role docs:
 - [`roles/ct_runtime_common/README.md`](roles/ct_runtime_common/README.md)
 - [`roles/ct_runtime_launcher_common/README.md`](roles/ct_runtime_launcher_common/README.md)
 - [`roles/ct_runtime_vllm/README.md`](roles/ct_runtime_vllm/README.md)
+- [`roles/ct_runtime_muse_inference/README.md`](roles/ct_runtime_muse_inference/README.md)
 - [`roles/ct_runtime_sdcpp/README.md`](roles/ct_runtime_sdcpp/README.md)
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
 - [`roles/ct_runtime_tgi/README.md`](roles/ct_runtime_tgi/README.md)
@@ -528,6 +534,7 @@ Detailed role docs:
 - `playbooks/host_amd_gpu.yml`
 - `playbooks/ct_create.yml`
 - `playbooks/runtime_vllm.yml`
+- `playbooks/runtime_muse_inference.yml`
 - `playbooks/runtime_sdcpp.yml`
 - `playbooks/runtime_sglang.yml`
 - `playbooks/runtime_tgi.yml`
@@ -550,6 +557,15 @@ Image/video generation requires Omni and a compatible GPU, Python, and CUDA envi
 
 For separate STT and image CTs sharing the same host GPUs, see
 [the shared-GPU deployment example](examples/shared-nvidia/README.md).
+
+## Muse Inference
+
+Use [the Muse role](roles/ct_runtime_muse_inference/README.md) to serve Meta
+Glimmer 1.5 or 1.0 in an existing NVIDIA CT. The role supports catalog pulls
+and local CUDA exports, checks the worker and model ID, and optionally tests
+chat generation. It uses its own venv and systemd unit. The default listener
+is 127.0.0.1 on port 8000. See the [vision example](examples/muse-inference/glimmer-vision.yml)
+for a separate port and a GPU selection. Live deployment validation is pending.
 
 ## stable-diffusion.cpp: native image API backend
 

@@ -47,3 +47,11 @@ deployment tests. See [ADR-006](../adr/adr-006-sdcpp-runtime.md) and the
 [sd.cpp acceptance procedure](sdcpp-deployment.md#acceptance-record).
 Collection separation, if later required, should distinguish PVE infrastructure
 from reusable inference runtimes across modalities; it does not isolate GPU memory.
+
+## Muse Inference
+
+The [Muse role](../roles/ct_runtime_muse_inference/README.md) uses
+`ct_runtime_common` for its own account and venv. Its systemd service and
+catalog pull share the same selection directory, HF cache and GPU visibility.
+Local CUDA programs can use `ct_model_artifacts` for pinned downloads.
+See [ADR-007](../adr/adr-007-muse-inference.md) for the selection contract.

@@ -1,0 +1,12 @@
+---
+galaxy_info:
+  author: ktooi
+  description: Deploy Meta Muse Inference in an NVIDIA GPU CT
+  license: MIT
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Debian
+      versions: [bookworm, trixie]
+    - name: Ubuntu
+      versions: [noble]
+dependencies: []

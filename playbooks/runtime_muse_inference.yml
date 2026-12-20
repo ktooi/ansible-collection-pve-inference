@@ -1,0 +1,6 @@
+---
+- name: Serve Muse Glimmer in a CUDA-ready CT
+  hosts: ct_targets
+  become: true
+  roles:
+    - role: ktooi.pve_inference.ct_runtime_muse_inference
