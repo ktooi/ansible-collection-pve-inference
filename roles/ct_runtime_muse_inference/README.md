@@ -54,6 +54,21 @@ that wheel. Package, selection, managed asset, environment and configuration
 changes notify one restart before readiness checks. Reapply after changing
 settings. Removing an entry does not delete cached models or old service units.
 
+### Interrupted PyPI downloads
+
+If pip reports `incomplete-download`, rerun the playbook from the beginning.
+The install task gives stalled connections 120 seconds and enables download
+resumption within a single pip invocation on pip 25.1 or later. A server that
+cannot serve byte ranges may send the whole wheel again. Older pip versions
+ignore `PIP_RESUME_RETRIES`. The role also retries the installation once after
+an interrupted transfer, timeout or refused connection. A fresh invocation
+can reuse cached packages but may need to start the partial file over.
+
+If failures persist, check HTTPS access from the CT to both `pypi.org` and
+`files.pythonhosted.org` or to your configured mirror. Repeated connection
+refusals can indicate an egress or proxy problem. These settings apply only
+to package installation. Model downloads use the Muse CLI.
+
 ## Model sources
 
 **Catalog.** The role runs `muse-inference pull` as the service user on each
@@ -98,6 +113,10 @@ take precedence. No shell command or generic launcher argument string is evaluat
 | Suffix | Default | Meaning |
 |---|---|---|
 | `version` | `0.1.0rc7` | Exact PyPI release. Check the catalog, configuration and pull behavior before changing it. |
+| `pip_timeout` | `120` | Socket timeout in seconds, positive integer |
+| `pip_retries` | `8` | Connection retries per pip request |
+| `pip_resume_retries` | `5` | Attempts to resume or restart a partial download on supported pip versions |
+| `pip_install_retries` | `1` | Additional Ansible attempts after transfer errors. Set to zero to disable task retries. |
 | `model` | `glimmer_1_5` | Catalog name or local tokenizer profile, also accepts `glimmer_1_0` |
 | `variant` | empty | Automatic catalog selection or explicit CUDA variant |
 | `local_model`, `tokenizer` | empty | Local program and optional absolute tokenizer directory. Bundled tokenizer follows the profile. |

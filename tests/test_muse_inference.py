@@ -108,6 +108,8 @@ selection.write_text(json.dumps(sys.argv[1:]))
     def test_check_mode_and_invalid_settings_do_not_touch_the_guest(self):
         self.assertIn('changed=0', self.play('main', check=True))
         for values in [dict(port=65536), dict(concurrency=65), dict(version='latest'),
+                       dict(pip_timeout=0), dict(pip_retries=-1), dict(pip_resume_retries=True),
+                       dict(pip_install_retries=-1),
                        dict(dflash='false'), dict(variant='metal-int4-text'),
                        dict(local_model='/tmp/a.pte', variant='cuda-int4-text'),
                        dict(service_name='../other.service'), dict(environment={'HF_TOKEN': 'bad'}),
@@ -158,6 +160,55 @@ selection.write_text(json.dumps(sys.argv[1:]))
         self.assertEqual(config['prefix_cache_entries'], 0)
         self.assertIn('StandardOutput=append:', self.unit.read_text())
         self.assertFalse(self.selection.exists())
+
+    def test_pip_retries_interrupted_downloads_and_preserves_failures(self):
+        # Exercise the actual Ansible pip module without contacting a package index.
+        tasks = yaml.safe_load((self.role / 'tasks/main.yml').read_text())
+        deploy = next(task['block'] for task in tasks if 'block' in task)
+        install = next(task for task in deploy if 'ansible.builtin.pip' in task)
+        install['delay'] = 0
+        (self.role / 'tasks/install_fixture.yml').write_text(yaml.safe_dump([install]))
+        pip = self.venv / 'bin/pip'
+        pip.write_text(f'#!{sys.executable}\n' + """
+import json, os, sys
+from pathlib import Path
+root = Path(__file__).parent
+with (root / 'calls').open('a') as log:
+    print(json.dumps([sys.argv[1:], os.getenv('PIP_RESUME_RETRIES')]), file=log)
+errors = root / 'errors'
+if errors.read_text():
+    message, _, rest = errors.read_text().partition('\\n')
+    errors.write_text(rest)
+    sys.exit(message)
+print('Successfully installed muse-inference-0.1.0rc7')
+""")
+        pip.chmod(0o755)
+        calls, errors = pip.parent / 'calls', pip.parent / 'errors'
+        errors.write_text('error: incomplete-download')
+        result = self.play('settings', 'install_fixture')
+        self.assertEqual(result.count('RESTART MUSE'), 1, result)
+        attempts = [json.loads(line) for line in calls.read_text().splitlines()]
+        self.assertEqual(len(attempts), 2)
+        for args, resume in attempts:
+            self.assertIn('--only-binary=muse-inference', args)
+            self.assertIn('muse-inference==0.1.0rc7', args)
+            self.assertEqual(args[args.index('--timeout') + 1], '120')
+            self.assertEqual(args[args.index('--retries') + 1], '8')
+            self.assertEqual(resume, '5')
+
+        for message, count in [('No matching distribution found', 1), ('ReadTimeoutError', 2)]:
+            with self.subTest(message=message):
+                calls.write_text('')
+                errors.write_text((message + '\n') * 2)
+                result = self.play('settings', 'install_fixture', success=False,
+                                   pip_timeout=60, pip_retries=0, pip_resume_retries=0)
+                self.assertIn(message, result)
+                self.assertNotIn('RESTART MUSE', result)
+                self.assertEqual(len(calls.read_text().splitlines()), count)
+                args, resume = json.loads(calls.read_text().splitlines()[0])
+                self.assertEqual(args[args.index('--timeout') + 1], '60')
+                self.assertEqual(args[args.index('--retries') + 1], '0')
+                self.assertEqual(resume, '0')
 
     def test_minimal_ct_installs_sudo_before_service_user_tasks(self):
         # Root SSH can run administrative tasks without sudo, but become_user needs it.

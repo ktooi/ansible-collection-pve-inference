@@ -16,6 +16,15 @@
       - ct_runtime_muse_inference_environment is mapping
     fail_msg: Use a Debian 12/13 or Ubuntu 24 x86_64 CT with a dedicated non-root service account and a pinned Muse wheel.
 
+- name: Check Muse package download limits
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_muse_inference_pip_timeout is integer and ct_runtime_muse_inference_pip_timeout > 0
+      - ct_runtime_muse_inference_pip_retries is integer and ct_runtime_muse_inference_pip_retries >= 0
+      - ct_runtime_muse_inference_pip_resume_retries is integer and ct_runtime_muse_inference_pip_resume_retries >= 0
+      - ct_runtime_muse_inference_pip_install_retries is integer and ct_runtime_muse_inference_pip_install_retries >= 0
+    fail_msg: Set a positive integer pip timeout in seconds and nonnegative integer retry counts.
+
 - name: Require absolute paths without traversal or systemd specifiers
   ansible.builtin.assert:
     that:

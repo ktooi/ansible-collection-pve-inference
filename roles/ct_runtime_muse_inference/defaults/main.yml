@@ -6,6 +6,10 @@ ct_runtime_muse_inference_supplementary_groups: []
 ct_runtime_muse_inference_home: /var/lib/muse-inference
 ct_runtime_muse_inference_venv: /opt/muse-inference/venv
 ct_runtime_muse_inference_version: "0.1.0rc7"
+ct_runtime_muse_inference_pip_timeout: 120
+ct_runtime_muse_inference_pip_retries: 8
+ct_runtime_muse_inference_pip_resume_retries: 5
+ct_runtime_muse_inference_pip_install_retries: 1
 ct_runtime_muse_inference_service_name: muse-inference.service
 ct_runtime_muse_inference_config_dir: /etc/muse-inference
 ct_runtime_muse_inference_systemd_restart: on-failure
