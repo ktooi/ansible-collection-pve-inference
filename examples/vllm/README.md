@@ -254,7 +254,7 @@ journalctl -u vllm-qwen4.service -b --no-pager | grep -E 'KV cache size|Maximum 
 curl -fsS http://127.0.0.1:8200/v1/models
 curl -fsS http://127.0.0.1:8200/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -d '{"model":"qwen4","messages":[{"role":"user","content":"Reply with hello."}],"reasoning_effort":"none","max_tokens":64}'
+  -d '{"model":"qwen4","messages":[{"role":"user","content":"Reply with hello."}],"chat_template_kwargs":{"reasoning_effort":"off"},"max_tokens":64}'
 ```
 
 For remote clients, tunnel the port with
@@ -275,12 +275,21 @@ authentication. For an authenticated service, set `apiKey` to
 The model accepts text and tools. The example uses a 262,144-token
 context with up to 16,384 output tokens per request. Match the context
 to the limit reported by `/v1/models` if you change profiles. Reasoning
-effort defaults to `none`. Select `low` or `high` with `--variant`.
+defaults to `off`. Use `--variant off`, `low`, `high` or `xhigh` to select it.
+
+If you see `Unexpected reasoning effort none`, replace the `options` and
+`variants` blocks under `provider.vllm-qwen4.models.qwen4` with those in
+the example. Remove stale `reasoningEffort` entries in both project and
+user settings for this model. Keep the provider URL and credentials.
+The pinned vLLM API excludes `off` from its top-level `reasoning_effort`
+values, while the HF template rejects `none`. The example sets
+`chat_template_kwargs.reasoning_effort` directly. A top-level effort
+would override it. Start a new OpenCode session after updating the client.
 
 ```sh
 curl -fsS http://127.0.0.1:18200/v1/models
 opencode models vllm-qwen4
-opencode run --model vllm-qwen4/qwen4 'Reply with hello.'
+opencode run --model vllm-qwen4/qwen4 --agent plan --variant off 'Reply with hello.'
 ```
 
 ## Read-only filesystem during startup

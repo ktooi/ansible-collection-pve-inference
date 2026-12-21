@@ -26,11 +26,13 @@
             "output": ["text"]
           },
           "options": {
-            "reasoningEffort": "none"
+            "chat_template_kwargs": { "reasoning_effort": "off" }
           },
           "variants": {
-            "low": { "reasoningEffort": "low" },
-            "high": { "reasoningEffort": "high" }
+            "off": { "chat_template_kwargs": { "reasoning_effort": "off" } },
+            "low": { "chat_template_kwargs": { "reasoning_effort": "low" } },
+            "high": { "chat_template_kwargs": { "reasoning_effort": "high" } },
+            "xhigh": { "chat_template_kwargs": { "reasoning_effort": "xhigh" } }
           }
         }
       }

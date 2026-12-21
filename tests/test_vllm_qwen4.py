@@ -179,6 +179,18 @@ log.write_text(json.dumps(sys.argv[1:]))
         self.assertEqual(model['tool_call'], profile['ct_runtime_vllm_enable_auto_tool_choice'])
         self.assertEqual(model['modalities']['input'], ['text'])
 
+    def test_opencode_sends_qwen4_effort_to_the_hf_template(self):
+        config = json.loads((EXAMPLES / 'opencode-v1.json').read_text())
+        model = config['provider']['vllm-qwen4']['models']['qwen4']
+        self.assertEqual(set(model['variants']), {'off', 'low', 'high', 'xhigh'})
+        for name, options in [('default', model['options']), *model['variants'].items()]:
+            with self.subTest(variant=name):
+                # vLLM gives a top-level effort precedence over template kwargs.
+                self.assertNotIn('reasoningEffort', options)
+                self.assertNotIn('reasoning_effort', options)
+                expected = 'off' if name == 'default' else name
+                self.assertEqual(options['chat_template_kwargs']['reasoning_effort'], expected)
+
     def test_preflight_checks_model_parsers_and_parallelism(self):
         script = str(ROLE / 'files/check_qwen4.py')
         registry, reasoning, tools, torch = Mock(), Mock(), Mock(), Mock()

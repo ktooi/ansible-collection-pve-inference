@@ -534,6 +534,10 @@ MIT
 [OpenCode v1 の設定例](examples/vllm/opencode-v1.json) は共有 RTX 3090 用の 256K 構成に
 対応しています。クライアント側で [SSH トンネルを開き](examples/vllm/README.md#opencode-v1)、
 プロジェクト直下の `opencode.json` に設定すると `vllm-qwen4/qwen4` を利用できます。
+推論の既定値は `off` です。`Unexpected reasoning effort none` が出る場合は、
+`provider.vllm-qwen4.models.qwen4` 内の `options` と `variants` を設定例に合わせて置き換えてください。
+旧設定の `reasoningEffort` が残っていると `chat_template_kwargs.reasoning_effort` より優先されます。
+vLLM の再起動は不要です。
 
 4 枚構成で PyTorch が 2 枚しか認識しない場合は [GPU の確認手順](examples/vllm/README.md#when-pytorch-sees-only-two-of-four-gpus)
 を参照してください。PVE 側の CT 定義で `ct_instance_nvidia_gpus` を省略すると、自動パススルーの
