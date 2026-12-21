@@ -164,6 +164,21 @@ log.write_text(json.dumps(sys.argv[1:]))
                 self.assertNotIn('--tokenizer', args)
                 self.assertNotIn('--tokenizer-mode', args)
 
+    def test_opencode_v1_targets_the_shared_profile(self):
+        profile = yaml.safe_load((EXAMPLES / 'qwen4-35b-a3b-rtx3090-shared.yml').read_text())
+        config = json.loads((EXAMPLES / 'opencode-v1.json').read_text())
+        provider_id, model_id = config['model'].split('/')
+        provider = config['provider'][provider_id]
+        model = provider['models'][model_id]
+        self.assertEqual(config['small_model'], config['model'])
+        self.assertEqual(model_id, profile['ct_runtime_vllm_served_model_name'])
+        self.assertEqual(provider['npm'], '@ai-sdk/openai-compatible')
+        self.assertEqual(provider['options']['baseURL'], 'http://127.0.0.1:18200/v1')
+        self.assertEqual(model['limit']['context'], profile['ct_runtime_vllm_max_model_len'])
+        self.assertTrue(0 < model['limit']['output'] < model['limit']['context'])
+        self.assertEqual(model['tool_call'], profile['ct_runtime_vllm_enable_auto_tool_choice'])
+        self.assertEqual(model['modalities']['input'], ['text'])
+
     def test_preflight_checks_model_parsers_and_parallelism(self):
         script = str(ROLE / 'files/check_qwen4.py')
         registry, reasoning, tools, torch = Mock(), Mock(), Mock(), Mock()

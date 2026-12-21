@@ -261,6 +261,28 @@ For remote clients, tunnel the port with
 `ssh -N -L 18200:127.0.0.1:8200 ct-qwen4` and use
 `http://127.0.0.1:18200/v1` as the OpenAI base URL.
 
+### OpenCode v1
+
+[opencode-v1.json](opencode-v1.json) targets the shared RTX 3090 profile
+through the SSH tunnel above. Copy it to `opencode.json` in the project
+root or `~/.config/opencode/opencode.json` on the client. If you already
+have a configuration, merge the `vllm-qwen4` entry into `provider` and set
+`model` and `small_model` to `vllm-qwen4/qwen4` to use it for both roles.
+The placeholder `EMPTY` assumes the default vLLM service without API key
+authentication. For an authenticated service, set `apiKey` to
+`{env:VLLM_API_KEY}` and export the key on the client.
+
+The model accepts text and tools. The example uses a 262,144-token
+context with up to 16,384 output tokens per request. Match the context
+to the limit reported by `/v1/models` if you change profiles. Reasoning
+effort defaults to `none`. Select `low` or `high` with `--variant`.
+
+```sh
+curl -fsS http://127.0.0.1:18200/v1/models
+opencode models vllm-qwen4
+opencode run --model vllm-qwen4/qwen4 'Reply with hello.'
+```
+
 ## Read-only filesystem during startup
 
 If a retry fails to upload `AnsiballZ_uri.py` with `Read-only file system`,

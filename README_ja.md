@@ -531,6 +531,10 @@ MIT
 重みのパスを `ct_runtime_vllm_model`、互換 tokenizer のディレクトリを
 `qwen4_tokenizer_dir` に指定します。
 
+[OpenCode v1 の設定例](examples/vllm/opencode-v1.json) は共有 RTX 3090 用の 256K 構成に
+対応しています。クライアント側で [SSH トンネルを開き](examples/vllm/README.md#opencode-v1)、
+プロジェクト直下の `opencode.json` に設定すると `vllm-qwen4/qwen4` を利用できます。
+
 4 枚構成で PyTorch が 2 枚しか認識しない場合は [GPU の確認手順](examples/vllm/README.md#when-pytorch-sees-only-two-of-four-gpus)
 を参照してください。PVE 側の CT 定義で `ct_instance_nvidia_gpus` を省略すると、自動パススルーの
 対象は GPU 0・1 に限られます。`/dev/nvidia2` などが存在しても、開く際に `EPERM` が出る場合は
