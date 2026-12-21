@@ -10,6 +10,9 @@ ct_runtime_muse_inference_bind_host: 127.0.0.1
 ct_runtime_muse_inference_port: 8100
 ct_runtime_muse_inference_context_length: 8192
 ct_runtime_muse_inference_concurrency: 1
+# Enable only if all clients resend full history. With a single slot, even the
+# optional generation probe can evict an idle OpenCode session.
+# ct_runtime_muse_inference_evict_idle_sessions: true
 ct_runtime_muse_inference_check_inference: true
 
 ct_validate_check_service_name: muse-inference.service

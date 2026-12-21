@@ -30,6 +30,16 @@
   diff: false
   notify: Restart Muse Inference
 
+- name: Install the opt-in Muse idle session launcher
+  ansible.builtin.copy:
+    src: serve_with_eviction.py
+    dest: "{{ ct_runtime_muse_inference_config_dir }}/serve_with_eviction.py"
+    owner: root
+    group: "{{ ct_runtime_muse_inference_group }}"
+    mode: '0640'
+  when: ct_runtime_muse_inference_evict_idle_sessions
+  notify: Restart Muse Inference
+
 - name: Install the Muse systemd unit
   ansible.builtin.template:
     src: muse.service.j2
@@ -41,6 +51,12 @@
 
 - name: Apply Muse changes before checking the API
   ansible.builtin.meta: flush_handlers
+
+- name: Remove the unused idle session launcher
+  ansible.builtin.file:
+    path: "{{ ct_runtime_muse_inference_config_dir }}/serve_with_eviction.py"
+    state: absent
+  when: not ct_runtime_muse_inference_evict_idle_sessions
 
 - name: Enable and start Muse
   ansible.builtin.systemd_service:

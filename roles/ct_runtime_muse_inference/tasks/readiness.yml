@@ -32,6 +32,7 @@
   ansible.builtin.uri:
     url: "{{ ct_runtime_muse_inference_api }}/v1/chat/completions"
     method: POST
+    status_code: [200, 429]
     use_proxy: false
     timeout: "{{ ct_runtime_muse_inference_inference_timeout }}"
     body_format: json
@@ -43,7 +44,28 @@
       max_tokens: 256
       reasoning_effort: low
   register: ct_runtime_muse_inference_chat
-  failed_when: >-
-    ct_runtime_muse_inference_chat.status | default(0) != 200 or
-    ct_runtime_muse_inference_chat.json.choices[0].message.content | default('', true) | trim | length == 0
+  # Muse 0.1.0rc7 returns Retry-After: 1. Leave the last 429 for the diagnostic below.
+  retries: "{{ ct_runtime_muse_inference_inference_capacity_retries }}"
+  delay: 1
+  until: >-
+    ct_runtime_muse_inference_chat.status | default(0) != 429 or
+    ct_runtime_muse_inference_chat.json.error.code | default('') != 'capacity_exhausted' or
+    ct_runtime_muse_inference_chat.attempts | default(1) > ct_runtime_muse_inference_inference_capacity_retries
+  when: ct_runtime_muse_inference_check_inference
+
+- name: Require a nonempty Muse chat reply
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_muse_inference_chat.status == 200
+      - ct_runtime_muse_inference_chat.json.choices[0].message.content | default('', true) | trim | length > 0
+    fail_msg: >-
+      {% if ct_runtime_muse_inference_chat.status == 429 and ct_runtime_muse_inference_chat.json.error.code | default('') == 'capacity_exhausted' %}
+      Muse returned HTTP 429 capacity_exhausted. Wait for active requests or close unused named sessions.
+      Clients sending full history can opt into ct_runtime_muse_inference_evict_idle_sessions.
+      Set ct_runtime_muse_inference_check_inference to false for health and model ID checks only.
+      {% elif ct_runtime_muse_inference_chat.status == 429 %}
+      Muse rejected the chat probe with HTTP 429 ({{ ct_runtime_muse_inference_chat.json.error.code | default('unknown') }}).
+      {% else %}
+      Muse returned no chat content.
+      {% endif %}
   when: ct_runtime_muse_inference_check_inference

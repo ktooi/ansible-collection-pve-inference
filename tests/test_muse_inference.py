@@ -18,7 +18,7 @@ import tempfile
 import threading
 import tomllib
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import yaml
 
@@ -97,11 +97,11 @@ selection.write_text(json.dumps(sys.argv[1:]))
             if 'ansible.builtin.systemd_service' in task:
                 task.pop('ansible.builtin.systemd_service')
                 task['ansible.builtin.debug'] = {'msg': 'start'}
-            for action in ['ansible.builtin.file', 'ansible.builtin.template']:
+            for action in ['ansible.builtin.file', 'ansible.builtin.template', 'ansible.builtin.copy']:
                 if action in task:
                     options = task[action]
-                    options.pop('owner')
-                    options.pop('group')
+                    options.pop('owner', None)
+                    options.pop('group', None)
                     if options.get('src') == 'muse.service.j2':
                         options['dest'] = str(self.unit)
                     # Parse TOML directly in tests without requiring the Linux CUDA wheel.
@@ -139,6 +139,8 @@ selection.write_text(json.dumps(sys.argv[1:]))
     def test_check_mode_and_invalid_settings_do_not_touch_the_guest(self):
         self.assertIn('changed=0', self.play('main', check=True))
         for values in [dict(port=65536), dict(concurrency=65), dict(version='latest'),
+                       dict(evict_idle_sessions='false'), dict(inference_capacity_retries=-1),
+                       dict(inference_capacity_retries=True),
                        dict(pip_timeout=0), dict(pip_retries=-1), dict(pip_resume_retries=True),
                        dict(pip_install_retries=-1), dict(pull_dns_retries=-1),
                        dict(pull_network_retries=-1), dict(pull_network_retries=True),
@@ -199,6 +201,48 @@ selection.write_text(json.dumps(sys.argv[1:]))
         self.assertIn('"enabled": false', removed)
         self.assertFalse(any(p.exists() for p in (timer, service, script)))
         self.assertIn('changed=0', self.play(*parts, **options, watchdog_enabled=False))
+
+    def test_idle_session_eviction_is_opt_in_and_reversible(self):
+        launcher = self.config / 'serve_with_eviction.py'
+        self.play('settings', 'service')
+        self.assertFalse(launcher.exists())
+        enabled = self.play('settings', 'service', evict_idle_sessions=True)
+        self.assertEqual(enabled.count('RESTART MUSE'), 1)
+        self.assertIn(f'ExecStart={self.venv}/bin/python -I {launcher} {self.config}/muse.toml', self.unit.read_text())
+        self.assertEqual(launcher.stat().st_mode & 0o777, 0o640)
+        self.assertIn('changed=0', self.play('settings', 'service', evict_idle_sessions=True))
+        restored = self.play('settings', 'service', evict_idle_sessions=False)
+        self.assertEqual(restored.count('RESTART MUSE'), 1)
+        self.assertFalse(launcher.exists())
+        self.assertIn(f'ExecStart={self.binary} serve --config', self.unit.read_text())
+
+    def test_idle_session_launcher_uses_local_model_or_catalog_profile(self):
+        config, download, runtime = Mock(), Mock(), Mock()
+        runtime.resolve_model.side_effect = lambda path: path
+        modules = {'muse_inference.config': config, 'muse_inference.download': download,
+                   'muse_inference.runtime': runtime}
+        with patch.dict(sys.modules, modules):
+            launch = runpy.run_path(str(self.role / 'files/serve_with_eviction.py'))['main']
+        config_path = self.config / 'muse.toml'
+        config.config_overrides.return_value = {'model': '/models/local.pte'}
+        launch(config_path)
+        download.default_model.assert_not_called()
+        runtime.serve.assert_called_once_with(Path('/models/local.pte'), config.load_settings.return_value,
+                                              evict_idle_sessions=True)
+
+        config.config_overrides.return_value = {'context': 131072}
+        config.Settings.model_fields = {'tokenizer', 'context', 'dflash', 'dflash_draft'}
+        selected = download.default_model.return_value
+        selected.path = Path('/cache/model.pte')
+        profile = {'tokenizer': 'tokenizers/glimmer_1_5', 'dflash': True}
+        selected.model_dump.return_value = profile
+        launch(config_path)
+        selected.model_dump.assert_called_once_with(include={'tokenizer', 'context', 'dflash'}, exclude_none=True)
+        config.load_settings.assert_called_with({'context': 131072}, model_defaults=profile)
+        runtime.serve.assert_called_with(selected.path, config.load_settings.return_value, evict_idle_sessions=True)
+        download.default_model.return_value = None
+        with self.assertRaisesRegex(ValueError, 'No Muse model selected'):
+            launch(config_path)
 
     def test_cached_pulls_preserve_selection_and_restart_on_variant_switch(self):
         options = dict(hf_token='private-fixture', variant='cuda-int4-text',
@@ -750,10 +794,19 @@ print('Successfully installed muse-inference-0.1.0rc7')
                      '/v1/models': {'data': [{'id': 'other'}]}}
 
         posts = []
+        errors = []
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
                 posts.append((self.path, json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
+                if errors:
+                    status, code = errors.pop(0)
+                    self.send_response(status)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Retry-After', '1')
+                    self.end_headers()
+                    self.wfile.write(json.dumps({'error': {'code': code}}).encode())
+                    return
                 self.do_GET()
 
             def do_GET(self):
@@ -783,6 +836,26 @@ print('Successfully installed muse-inference-0.1.0rc7')
                 self.play('readiness', check_inference=True, **options)
                 self.assertEqual(posts[-1][0], chat)
                 self.assertEqual(posts[-1][1]['model'], 'glimmer_1_5')
+                self.assertNotIn('session_id', posts[-1][1])
+                busy = (429, 'capacity_exhausted')
+                options.update(check_inference=True, inference_capacity_retries=1)
+                errors.append(busy)
+                posts.clear()
+                self.play('readiness', **options)
+                self.assertEqual(len(posts), 2)
+                errors.extend([busy, busy])
+                posts.clear()
+                failure = self.play('readiness', success=False, **options)
+                self.assertIn('HTTP 429 capacity_exhausted', failure)
+                self.assertIn('ct_runtime_muse_inference_evict_idle_sessions', failure)
+                self.assertEqual(len(posts), 2)
+                for status, code in [(429, 'rate_limit'), (500, 'capacity_exhausted'), busy]:
+                    if (status, code) == busy:
+                        options['inference_capacity_retries'] = 0
+                    errors.append((status, code))
+                    posts.clear()
+                    self.play('readiness', success=False, **options)
+                    self.assertEqual(len(posts), 1)
             finally:
                 server.shutdown()
                 thread.join()

@@ -529,6 +529,12 @@ STT 用と画像生成用の CT で同じホスト GPU を共有する構成は�
 稼働中のサービスを再起動してモデルを読み込み直します。手動停止中は起動しません。
 監視を無効にするには `ct_runtime_muse_inference_watchdog_enabled: false` を設定して再適用します。
 
+OpenCode の会話終了後も Muse がセッションを保持し、生成確認で HTTP 429
+(`capacity_exhausted`) が返ることがあります。全クライアントが毎回会話履歴を送る場合は、
+`ct_runtime_muse_inference_evict_idle_sessions: true` を設定すると、枠が必要なときに
+使用されていないセッションを解放できます。設定変更時に Muse が再起動します。
+[セッションの扱いと生成確認の設定](roles/ct_runtime_muse_inference/README.md#session-capacity-and-opencode) も参照してください。
+
 既定の待受先は `127.0.0.1:8000` です。vLLM と同居する場合はポートの競合と
 GPU メモリの空きに注意してください。[画像入力対応の設定例](examples/muse-inference/glimmer-vision.yml)
 ではポート 8100 を使います。実機でのデプロイと推論は未検証です。

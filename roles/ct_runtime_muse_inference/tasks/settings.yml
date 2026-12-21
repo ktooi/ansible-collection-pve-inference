@@ -62,6 +62,7 @@
       - ct_runtime_muse_inference_port | string is match('^[0-9]+\Z') and 1 <= ct_runtime_muse_inference_port | int <= 65535
       - ct_runtime_muse_inference_context_length is integer and ct_runtime_muse_inference_context_length > 1
       - ct_runtime_muse_inference_concurrency is integer and 1 <= ct_runtime_muse_inference_concurrency <= 64
+      - ct_runtime_muse_inference_evict_idle_sessions is boolean
       - ct_runtime_muse_inference_default_max_tokens is integer and ct_runtime_muse_inference_default_max_tokens >= 0
       - ct_runtime_muse_inference_prefix_cache_entries is integer and ct_runtime_muse_inference_prefix_cache_entries >= 0
       - ct_runtime_muse_inference_prefix_checkpoint_prompt_end in ['initial', 'every']
@@ -73,6 +74,7 @@
       - ct_runtime_muse_inference_check_inference is boolean
       - not ct_runtime_muse_inference_check_inference or ct_runtime_muse_inference_check_ready
       - ct_runtime_muse_inference_inference_timeout is integer and ct_runtime_muse_inference_inference_timeout > 0
+      - ct_runtime_muse_inference_inference_capacity_retries is integer and ct_runtime_muse_inference_inference_capacity_retries >= 0
       - ct_runtime_muse_inference_readiness_retries is integer and ct_runtime_muse_inference_readiness_retries > 0
       - ct_runtime_muse_inference_readiness_delay is integer and ct_runtime_muse_inference_readiness_delay >= 0
       - ct_runtime_muse_inference_readiness_timeout is integer and ct_runtime_muse_inference_readiness_timeout > 0

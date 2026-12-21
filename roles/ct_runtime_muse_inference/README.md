@@ -280,6 +280,7 @@ take precedence. No shell command or generic launcher argument string is evaluat
 | `served_model_name` | profile ID | API ID, normally `glimmer_1_5` or `muse-glimmer-30B` |
 | `bind_host`, `port` | `127.0.0.1`, `8000` | Listener. Restrict access with a firewall or authenticating proxy before exposing it. |
 | `context_length`, `concurrency` | `8192`, `4` | Tokens per conversation (>1), sessions (1–64) |
+| `evict_idle_sessions` | `false` | Allow Muse to release the least recently used idle session when all session slots are taken. Requires clients to send full history. |
 | `default_max_tokens` | `0` | Reply limit if omitted by the client. Zero uses available context. |
 | `prefix_cache_entries`, `prefix_checkpoint_prompt_end` | `8`, `every` | Zero disables caching. Checkpoint on `initial` or `every` turn. |
 | `kv_storage` | empty | Worker default or `fp32`, `q4_gs32_zpf16`, `q4_1` as supported by the chosen worker |
@@ -304,6 +305,39 @@ take precedence. No shell command or generic launcher argument string is evaluat
 | `check_ready` | `true` | Require healthy worker and expected model ID |
 | `readiness_retries`, `readiness_delay`, `readiness_timeout` | `60`, `5`, `5` | Health retries, delay and HTTP timeout in seconds |
 | `check_inference`, `inference_timeout` | `false`, `120` | Optionally require a nonempty chat reply within the timeout in seconds. Requires readiness checks. |
+| `inference_capacity_retries` | `3` | Additional chat probes, one second apart, only for HTTP 429 with code `capacity_exhausted`. Zero disables retries. |
+
+## Session capacity and OpenCode
+
+Muse 0.1.0rc7 uses `concurrency` for both session slots and in-flight requests.
+OpenCode can send a conversation ID in `x-session-affinity`. The standalone
+server keeps that named session after a reply. With one slot, another chat
+or the role's anonymous generation probe can receive HTTP 429
+`Session capacity exhausted` even when `/health` and `/v1/models` return 200.
+Increasing `context_length` does not add slots. Increasing `concurrency` can
+require more GPU memory.
+
+For a CT where **all clients resend the complete conversation** on each turn,
+add this setting to the CT host vars and reapply the playbook.
+
+```yaml
+ct_runtime_muse_inference_evict_idle_sessions: true
+```
+
+This changes the systemd command and restarts Muse once, clearing existing
+in-memory sessions. The role uses the pinned wheel's Python serving API for
+CUDA `.pte` exports because the standalone CLI does not expose this option.
+When a new request needs a slot, Muse can discard an idle session's cached
+state and rebuild it later from the client's history. Even a deployment
+probe can evict an idle session. Active sessions remain protected. When all
+slots are busy, the probe retries briefly and fails if capacity stays exhausted.
+The watchdog checks only worker health and does not restart Muse on a chat 429.
+
+To keep named sessions, leave eviction disabled. Close a known, unused
+session from the CT with `curl -fsS -X DELETE "http://127.0.0.1:8000/v1/sessions/$session_id"`
+using its actual ID and port. To check only health and the served model
+during a deployment, pass `-e '{"ct_runtime_muse_inference_check_inference":false}'`.
+This skips generation and leaves existing sessions in place.
 
 ## Automatic worker recovery
 
