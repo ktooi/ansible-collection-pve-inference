@@ -1,0 +1,64 @@
+---
+- name: Install the Muse worker watchdog
+  when: ct_runtime_muse_inference_watchdog_enabled
+  block:
+    - name: Install the Muse health probe
+      ansible.builtin.copy:
+        src: watchdog.py
+        dest: "{{ ct_runtime_muse_inference_config_dir }}/watchdog.py"
+        owner: root
+        group: root
+        mode: '0600'
+
+    - name: Install the watchdog service and timer
+      ansible.builtin.template:
+        src: "watchdog.{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ ct_runtime_muse_inference_watchdog_unit }}.{{ item }}"
+        owner: root
+        group: root
+        mode: '0644'
+      loop: [service, timer]
+      register: ct_runtime_muse_inference_watchdog_units
+
+    - name: Activate the timer without restarting Muse
+      ansible.builtin.systemd_service:
+        name: "{{ ct_runtime_muse_inference_watchdog_unit }}.timer"
+        daemon_reload: "{{ ct_runtime_muse_inference_watchdog_units.changed }}"
+        enabled: true
+        state: "{{ 'restarted' if ct_runtime_muse_inference_watchdog_units.changed else 'started' }}"
+
+- name: Remove the disabled Muse worker watchdog
+  when: not ct_runtime_muse_inference_watchdog_enabled
+  block:
+    - name: Locate installed watchdog units
+      ansible.builtin.stat:
+        path: "/etc/systemd/system/{{ ct_runtime_muse_inference_watchdog_unit }}.{{ item }}"
+        get_checksum: false
+      loop: [timer, service]
+      register: ct_runtime_muse_inference_watchdog_files
+
+    - name: Disable the timer and stop any pending probe
+      ansible.builtin.systemd_service:
+        name: "{{ ct_runtime_muse_inference_watchdog_unit }}.{{ item.item }}"
+        enabled: "{{ false if item.item == 'timer' else omit }}"
+        state: stopped
+      loop: "{{ ct_runtime_muse_inference_watchdog_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.stat.exists
+
+    - name: Remove the watchdog units, script and failure counter
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "/etc/systemd/system/{{ ct_runtime_muse_inference_watchdog_unit }}.timer"
+        - "/etc/systemd/system/{{ ct_runtime_muse_inference_watchdog_unit }}.service"
+        - "{{ ct_runtime_muse_inference_config_dir }}/watchdog.py"
+        - "/run/{{ ct_runtime_muse_inference_watchdog_unit }}/failures"
+      register: ct_runtime_muse_inference_watchdog_removed
+
+    - name: Reload systemd after removing watchdog units
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: ct_runtime_muse_inference_watchdog_removed.changed

@@ -47,7 +47,3 @@
     name: "{{ ct_runtime_muse_inference_service_name }}"
     enabled: true
     state: started
-
-- name: Verify Muse readiness
-  ansible.builtin.import_tasks: readiness.yml
-  when: ct_runtime_muse_inference_check_ready

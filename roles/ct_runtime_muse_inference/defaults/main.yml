@@ -49,6 +49,13 @@ ct_runtime_muse_inference_dflash: null
 ct_runtime_muse_inference_dflash_n_draft: null
 ct_runtime_muse_inference_kv_storage: ""
 
+# Recover a failed worker even when the HTTP server is still running.
+ct_runtime_muse_inference_watchdog_enabled: true
+ct_runtime_muse_inference_watchdog_interval: 30
+ct_runtime_muse_inference_watchdog_timeout: 5
+ct_runtime_muse_inference_watchdog_failure_threshold: 3
+ct_runtime_muse_inference_watchdog_startup_grace_period: 300
+
 ct_runtime_muse_inference_check_ready: true
 ct_runtime_muse_inference_readiness_retries: 60
 ct_runtime_muse_inference_readiness_delay: 5

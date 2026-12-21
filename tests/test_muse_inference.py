@@ -143,6 +143,9 @@ selection.write_text(json.dumps(sys.argv[1:]))
                        dict(pip_install_retries=-1), dict(pull_dns_retries=-1),
                        dict(pull_network_retries=-1), dict(pull_network_retries=True),
                        dict(resolver_options=False), dict(resolver_options='single-request-reopen\nBAD=1'),
+                       dict(watchdog_enabled='false'), dict(watchdog_interval=0),
+                       dict(watchdog_timeout=True), dict(watchdog_failure_threshold=0),
+                       dict(watchdog_startup_grace_period=-1),
                        dict(pip_wheelhouse='https://invalid.example/wheels'),
                        dict(pip_wheelhouse='/opt/wheels/../untrusted'),
                        dict(dflash='false'), dict(variant='metal-int4-text'),
@@ -154,6 +157,48 @@ selection.write_text(json.dumps(sys.argv[1:]))
                 self.play('main', check=True, success=False, **values)
         self.assertFalse(self.home.exists())
         self.assertFalse(self.config.exists())
+
+    def test_watchdog_install_update_and_removal_do_not_restart_muse(self):
+        path = self.role / 'tasks/watchdog.yml'
+        blocks = yaml.safe_load(path.read_text().replace('/etc/systemd/system/', f'{self.root}/')
+                                .replace('/run/', f'{self.root}/run/'))
+        for block in blocks:
+            for task in block['block']:
+                for action in ('ansible.builtin.copy', 'ansible.builtin.template'):
+                    if action in task:
+                        task[action].pop('owner')
+                        task[action].pop('group')
+                if 'ansible.builtin.systemd_service' in task:
+                    task['ansible.builtin.debug'] = {'msg': task.pop('ansible.builtin.systemd_service')}
+        path.write_text(yaml.safe_dump(blocks))
+        parts = ('settings', 'service', 'watchdog')
+        options = dict(service_name='custom.service', bind_host='::', port=8100)
+        timer = self.root / 'custom-watchdog.timer'
+        service = self.root / 'custom-watchdog.service'
+        script = self.config / 'watchdog.py'
+        first = self.play(*parts, **options)
+        self.assertIn('"state": "restarted"', first)
+        self.assertIn('OnUnitInactiveSec=30s', timer.read_text())
+        self.assertIn('custom.service ::1 8100', service.read_text())
+        self.assertIn('5 3 300', service.read_text())
+        self.assertEqual(script.stat().st_mode & 0o777, 0o600)
+        if shutil.which('systemd-analyze'):
+            # Use the user manager for an unprivileged syntax check in containers.
+            subprocess.run(['systemd-analyze', '--user', 'verify', service, timer], check=True,
+                           env=dict(os.environ, XDG_RUNTIME_DIR=str(self.root)))
+        repeat = self.play(*parts, **options)
+        self.assertIn('changed=0', repeat)
+        self.assertNotIn('"state": "restarted"', repeat)
+        changed = self.play(*parts, **options, watchdog_interval=12, watchdog_startup_grace_period=0)
+        self.assertNotIn('RESTART MUSE', changed)
+        self.assertIn('OnUnitInactiveSec=12s', timer.read_text())
+        self.assertIn('5 3 0', service.read_text())
+        removed = self.play(*parts, **options, watchdog_enabled=False)
+        self.assertNotIn('RESTART MUSE', removed)
+        self.assertIn('"state": "stopped"', removed)
+        self.assertIn('"enabled": false', removed)
+        self.assertFalse(any(p.exists() for p in (timer, service, script)))
+        self.assertIn('changed=0', self.play(*parts, **options, watchdog_enabled=False))
 
     def test_cached_pulls_preserve_selection_and_restart_on_variant_switch(self):
         options = dict(hf_token='private-fixture', variant='cuda-int4-text',

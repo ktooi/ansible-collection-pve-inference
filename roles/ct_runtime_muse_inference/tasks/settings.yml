@@ -16,6 +16,16 @@
       - ct_runtime_muse_inference_environment is mapping
     fail_msg: Use a Debian 12/13 or Ubuntu 24 x86_64 CT with a dedicated non-root service account and a pinned Muse wheel.
 
+- name: Check Muse worker health monitoring settings
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_muse_inference_watchdog_enabled is boolean
+      - ct_runtime_muse_inference_watchdog_interval is integer and ct_runtime_muse_inference_watchdog_interval > 0
+      - ct_runtime_muse_inference_watchdog_timeout is integer and ct_runtime_muse_inference_watchdog_timeout > 0
+      - ct_runtime_muse_inference_watchdog_failure_threshold is integer and ct_runtime_muse_inference_watchdog_failure_threshold > 0
+      - ct_runtime_muse_inference_watchdog_startup_grace_period is integer and ct_runtime_muse_inference_watchdog_startup_grace_period >= 0
+    fail_msg: Set positive integer watchdog intervals, timeouts and failure counts, and a nonnegative startup grace period in seconds.
+
 - name: Check Muse package and model download limits
   ansible.builtin.assert:
     that:

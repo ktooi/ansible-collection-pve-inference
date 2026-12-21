@@ -1,0 +1,10 @@
+[Unit]
+Description=Monitor worker health for {{ ct_runtime_muse_inference_service_name }}
+
+[Timer]
+OnActiveSec={{ ct_runtime_muse_inference_watchdog_interval }}s
+OnUnitInactiveSec={{ ct_runtime_muse_inference_watchdog_interval }}s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

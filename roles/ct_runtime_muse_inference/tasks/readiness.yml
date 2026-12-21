@@ -4,7 +4,7 @@
     ct_runtime_muse_inference_api: >-
       http://{{ ('[' ~ probe_host ~ ']') if ':' in probe_host else probe_host }}:{{ ct_runtime_muse_inference_port | int }}
   vars:
-    probe_host: "{{ {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(ct_runtime_muse_inference_bind_host, ct_runtime_muse_inference_bind_host) }}"
+    probe_host: "{{ ct_runtime_muse_inference_probe_host }}"
 
 - name: Wait for a healthy Muse worker
   ansible.builtin.uri:

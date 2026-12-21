@@ -1,0 +1,14 @@
+[Unit]
+Description=Check worker health for {{ ct_runtime_muse_inference_service_name }}
+
+[Service]
+Type=oneshot
+RuntimeDirectory={{ ct_runtime_muse_inference_watchdog_unit }}
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+NoNewPrivileges=true
+TimeoutStartSec={{ ct_runtime_muse_inference_watchdog_timeout + 20 }}s
+ExecStart=/usr/bin/python3 -I -S {{ ct_runtime_muse_inference_config_dir }}/watchdog.py \
+    {{ ct_runtime_muse_inference_service_name }} {{ ct_runtime_muse_inference_probe_host }} {{ ct_runtime_muse_inference_port | int }} \
+    {{ ct_runtime_muse_inference_watchdog_timeout }} {{ ct_runtime_muse_inference_watchdog_failure_threshold }} {{ ct_runtime_muse_inference_watchdog_startup_grace_period }}

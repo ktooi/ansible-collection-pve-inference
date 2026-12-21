@@ -524,6 +524,10 @@ STT 用と画像生成用の CT で同じホスト GPU を共有する構成は�
 既存 CT に Meta の Glimmer 1.5 / 1.0 を導入できます。公式カタログからの取得と
 ローカルの CUDA 用 `.pte` に対応しています。専用の仮想環境と systemd サービスを使い、
 起動後はヘルスチェックとモデル ID の照合を行います。チャット生成の確認も選択できます。
+既定では [systemd タイマー](roles/ct_runtime_muse_inference/README.md#automatic-worker-recovery) が
+起動後 300 秒を過ぎてから `/health` を約 30 秒ごとに確認し、3 回連続で失敗すると
+稼働中のサービスを再起動してモデルを読み込み直します。手動停止中は起動しません。
+監視を無効にするには `ct_runtime_muse_inference_watchdog_enabled: false` を設定して再適用します。
 
 既定の待受先は `127.0.0.1:8000` です。vLLM と同居する場合はポートの競合と
 GPU メモリの空きに注意してください。[画像入力対応の設定例](examples/muse-inference/glimmer-vision.yml)

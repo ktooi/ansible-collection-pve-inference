@@ -296,9 +296,35 @@ take precedence. No shell command or generic launcher argument string is evaluat
 | `service_name` | `muse-inference.service` | systemd unit |
 | `systemd_restart`, `systemd_restart_sec` | `on-failure`, `5` | Restart policy (`on-failure`, `always`, or quoted `no`) and delay |
 | `systemd_log_to_files` | `false` | Journal by default. If enabled, append to stdout.log and stderr.log in `/var/log/muse-inference`. Configure log rotation separately. |
+| `watchdog_enabled` | `true` | Install the periodic worker check. Set to `false` and reapply to disable and remove it. |
+| `watchdog_interval` | `30` | Seconds before the first check and between a completed check and the next one |
+| `watchdog_timeout` | `5` | Maximum seconds for one local HTTP probe |
+| `watchdog_failure_threshold` | `3` | Consecutive failed checks before restarting a running Muse service |
+| `watchdog_startup_grace_period` | `300` | Skip checks for this many seconds after each service start. Zero disables the grace period. |
 | `check_ready` | `true` | Require healthy worker and expected model ID |
 | `readiness_retries`, `readiness_delay`, `readiness_timeout` | `60`, `5`, `5` | Health retries, delay and HTTP timeout in seconds |
 | `check_inference`, `inference_timeout` | `false`, `120` | Optionally require a nonempty chat reply within the timeout in seconds. Requires readiness checks. |
+
+## Automatic worker recovery
+
+If the main process exits with an error, systemd applies `Restart=on-failure`
+by default. In Muse 0.1.0rc7 the HTTP process can remain active after a worker
+crash and still list the model at `/v1/models`. The role installs a separate
+systemd timer that checks `/health` even when deployment readiness checks are
+disabled. It sends no inference requests and needs no Hub credentials.
+
+After the startup grace period, each check requires HTTP 200 and JSON
+`{"status":"ok"}`. A successful response clears the failure count. At the
+threshold the probe rechecks the service activation and requests a systemd
+`try-restart` to reload the model. This interrupts in-flight requests. The
+timer skips stopped services and discards failures from previous activations.
+Changing only the watchdog settings does not reload the model.
+
+Allow enough grace time for cold starts. A persistent fault such as insufficient
+VRAM can cause repeated restarts. Inspect the journal and correct the cause.
+The watchdog cannot detect a generation failure while `/health` remains healthy.
+To turn it off, set `ct_runtime_muse_inference_watchdog_enabled: false` and
+reapply the playbook. This leaves the main process restart policy unchanged.
 
 ## Verify in the CT
 
@@ -306,6 +332,8 @@ Use the actual port and ID returned by the service. These commands use role defa
 
 ```sh
 systemctl status muse-inference.service
+systemctl list-timers muse-inference-watchdog.timer
+journalctl -u muse-inference-watchdog.service -n 30 --no-pager
 journalctl -u muse-inference.service -n 100 --no-pager
 curl -fsS http://127.0.0.1:8000/health
 curl -fsS http://127.0.0.1:8000/v1/models
