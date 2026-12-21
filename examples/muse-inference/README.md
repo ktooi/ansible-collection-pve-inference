@@ -28,6 +28,13 @@ commit and compares each file's length and SHA-256 with the pointer. Keep
 the generated revision and digests on the Ansible controller. Transfer this
 small JSON file through a trusted channel if the mirror is on another host.
 
+The deployment example uses `-e @"$HOME/glimmer-pins.json"` to load
+`muse_mirror_revision` and `muse_mirror_sha256`. Omit that argument if you
+already set both variables in inventory, for example in
+`host_vars/ct-meta-inference.yml`. Ansible reads each `-e @file` on the
+controller before connecting to the CT. A missing file can produce inventory
+parser warnings even with a valid inventory.
+
 ## Download from a static HTTP(S) server
 
 Publish only the `cuda-int4-text-vision` directory on a trusted LAN. Protect
@@ -41,8 +48,10 @@ python3 -m http.server 8080 --bind 192.0.2.10 --directory "$repo/cuda-int4-text-
 
 From the controller in another terminal, append the following options to your
 existing Muse playbook command. Here the example runs from the collection root.
-Use the CT-reachable **directory URL** without a trailing slash. For an internal
-repository manager, choose the raw files endpoint that returns actual bytes.
+Use the CT-reachable **directory URL**. Trailing slashes are removed before
+appending each filename. Check for unintended double slashes within the path.
+For an internal repository manager, choose the raw files endpoint that
+returns actual bytes.
 Set `muse_mirror_url` in the CT's host variables or pass it as the last
 extra variable below. Replace the documentation IP with the mirror's address.
 
@@ -79,18 +88,20 @@ for file in model.pte aoti_cuda_blob.ptd pos_embed.bin; do
 done
 ```
 
-HEAD only checks the response headers for the URL in the CT shell. If HEAD
-succeeds but the download fails, check GET from the **controller** with the
-same inventory, limit and Vars as the deployment. Replace the deployment
-playbook path with [check-mirror.yml](check-mirror.yml). For example, from
-the collection root run the following with your actual mirror address.
+To check GET from the CT, run [check-mirror.yml](check-mirror.yml) on the
+**controller** with your inventory, limit and directory URL. This diagnostic
+can check all three Glimmer vision files before you generate the pins.
+From the collection root, replace the example address with your mirror.
 
 ```sh
 ansible-playbook -i inventory.ini examples/muse-inference/check-mirror.yml --limit ct-meta-inference \
-  -e @examples/muse-inference/glimmer-vision-mirror.yml \
-  -e @"$HOME/glimmer-pins.json" \
   -e muse_mirror_url=http://192.0.2.10:8080
 ```
+
+If `ct_runtime_muse_inference_artifacts` is already set to a nonempty list,
+the probe uses those URLs and headers. To test a deployment that needs
+custom headers or paths, pass its usual Vars and pins. The deployment
+still requires a trusted SHA-256 for every managed file.
 
 The probe runs on the CT with privilege escalation and the configured proxy,
 TLS, resolver and header settings. It reports each GET status and advertised

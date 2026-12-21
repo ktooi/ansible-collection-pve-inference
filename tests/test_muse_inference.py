@@ -360,6 +360,57 @@ tar --no-overwrite-dir -C "$CT" -xf -
             self.assertIn('pos_embed.bin', output)
         self.assertFalse(self.pull_log.exists())
 
+    def test_mirror_check_only_needs_a_directory_url(self):
+        inventory = self.root / 'inventory'
+        inventory.mkdir()
+        (inventory / 'hosts').write_text(
+            '[ct_targets]\nct-test ansible_connection=local ansible_become=false '
+            f'ansible_python_interpreter={sys.executable}\n')
+        paths = []
+
+        class Handler(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                paths.append(self.path)
+                super().do_GET()
+
+        directory = 'private-mirror/glimmer/cuda-int4-text-vision'
+        (self.root / directory).mkdir(parents=True)
+        names = ('model.pte', 'aoti_cuda_blob.ptd', 'pos_embed.bin')
+        for name in names:
+            (self.root / directory / name).write_bytes(b'weights')
+        handler = functools.partial(Handler, directory=str(self.root))
+        with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                base = f'http://127.0.0.1:{server.server_port}/{directory}/'
+                for url in ['', 'file:///private-mirror', base]:
+                    with self.subTest(url=url):
+                        result = subprocess.run(
+                            ['ansible-playbook', '-i', str(inventory), str(ROOT / 'examples/muse-inference/check-mirror.yml'),
+                             '--limit', 'ct-test'] + (['-e', 'muse_mirror_url=' + url] if url else []),
+                            capture_output=True, text=True, timeout=30,
+                            env=dict(os.environ, ANSIBLE_HOME=str(self.root / 'ansible'),
+                                     ANSIBLE_COLLECTIONS_PATH=str(self.root / 'collections'), ANSIBLE_NOCOLOR='1',
+                                     no_proxy='127.0.0.1'))
+                        output = result.stdout + result.stderr
+                        self.assertNotIn('private-mirror', output)
+                        if url == base:
+                            self.assertEqual(result.returncode, 0, output)
+                            self.assertEqual(output.count('GET HTTP 200 (7 bytes)'), 3)
+                            self.assertIn('changed=0', output)
+                        else:
+                            self.assertEqual(result.returncode, 2, output)
+                            self.assertIn('Set muse_mirror_url', output)
+                            self.assertFalse(paths)
+            finally:
+                server.shutdown()
+                thread.join()
+        self.assertEqual(paths, [f'/{directory}/{name}' for name in names])
+
     def test_mirror_check_reports_get_errors_despite_successful_head(self):
         examples = ROOT / 'examples/muse-inference'
         inventory = self.root / 'inventory.ini'
@@ -400,7 +451,7 @@ tar --no-overwrite-dir -C "$CT" -xf -
                         self.assertEqual(response.status, 200)
                     conn.close()
                 values = dict(ansible_become=False, ansible_python_interpreter=sys.executable,
-                              muse_mirror_url=f'http://127.0.0.1:{server.server_port}/private-path',
+                              muse_mirror_url=f'http://127.0.0.1:{server.server_port}/private-path/',
                               muse_mirror_revision='fixture', muse_mirror_dir=str(self.root / 'export'),
                               muse_mirror_sha256={name: 'a' * 64 for name in files},
                               ct_model_artifacts_timeout=2, ct_model_artifacts_use_proxy=False)
@@ -416,6 +467,7 @@ tar --no-overwrite-dir -C "$CT" -xf -
                 thread.join()
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 2, output)
+        self.assertIn('Using the configured deployment artifact list', output)
         self.assertEqual(requests, [('/private-path/' + name, 'ansible-httpget') for name in files], output)
         self.assertIn('model.pte GET HTTP 200', output)
         self.assertIn('12000000000 bytes', output)

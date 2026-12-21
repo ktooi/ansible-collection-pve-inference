@@ -12,12 +12,12 @@ ct_runtime_muse_inference_local_vision: true
 ct_runtime_muse_inference_dflash: true
 ct_runtime_muse_inference_dflash_n_draft: 15
 ct_runtime_muse_inference_artifacts:
-  - url: "{{ muse_mirror_url }}/model.pte"
+  - url: "{{ muse_mirror_url | regex_replace('/+$', '') }}/model.pte"
     dest: "{{ ct_runtime_muse_inference_local_model }}"
     checksum: "sha256:{{ muse_mirror_sha256['model.pte'] }}"
-  - url: "{{ muse_mirror_url }}/aoti_cuda_blob.ptd"
+  - url: "{{ muse_mirror_url | regex_replace('/+$', '') }}/aoti_cuda_blob.ptd"
     dest: "{{ muse_mirror_dir }}/aoti_cuda_blob.ptd"
     checksum: "sha256:{{ muse_mirror_sha256['aoti_cuda_blob.ptd'] }}"
-  - url: "{{ muse_mirror_url }}/pos_embed.bin"
+  - url: "{{ muse_mirror_url | regex_replace('/+$', '') }}/pos_embed.bin"
     dest: "{{ muse_mirror_dir }}/pos_embed.bin"
     checksum: "sha256:{{ muse_mirror_sha256['pos_embed.bin'] }}"

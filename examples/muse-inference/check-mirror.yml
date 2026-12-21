@@ -3,17 +3,25 @@
   hosts: ct_targets
   gather_facts: false
   become: true
+  vars:
+    mirror_has_artifacts: "{{ ct_runtime_muse_inference_artifacts | default([]) | length > 0 }}"
+    mirror_base: "{{ muse_mirror_url | default('') | regex_replace('/+$', '') }}"
   tasks:
-    - name: Require the same artifact list as the Muse deployment
+    - name: Require a Glimmer vision directory URL or the deployment artifact list
       ansible.builtin.assert:
-        that: ct_runtime_muse_inference_artifacts | default([]) | length > 0
-        fail_msg: Supply the mirror Vars and pins used by the Muse playbook.
+        that: >-
+          mirror_has_artifacts or
+          mirror_base is match('^https?://[^/?#@\s]+(?:/[^?#\s]*)?\Z')
+        fail_msg: Set muse_mirror_url to an HTTP(S) directory URL or supply the deployment Vars and pins.
+        success_msg: >-
+          {{ 'Using the configured deployment artifact list.' if mirror_has_artifacts
+             else 'Checking the three Glimmer vision files under muse_mirror_url.' }}
 
     - name: Request each export without saving the weights
       ansible.builtin.uri:
-        url: "{{ item.url }}"
+        url: "{{ item.url if mirror_has_artifacts else mirror_base ~ '/' ~ item.name }}"
         method: GET
-        headers: "{{ item.headers }}"
+        headers: "{{ item.headers | default({}) }}"
         return_content: false
         # Keep partial binary responses out of uri's error body. Reject 206 below.
         status_code: [200, 206]
@@ -28,7 +36,10 @@
           {{ ct_runtime_muse_inference_resolver_options | default('') | trim
              or (ct_runtime_muse_inference_environment | default({})).get('RES_OPTIONS', '') }}
       environment: "{{ {'RES_OPTIONS': resolver} if resolver else {} }}"
-      loop: "{{ ct_runtime_muse_inference_artifacts | ktooi.pve_inference.model_artifacts_validate }}"
+      loop: >-
+        {{ (ct_runtime_muse_inference_artifacts | ktooi.pve_inference.model_artifacts_validate)
+           if mirror_has_artifacts else
+           [{'name': 'model.pte'}, {'name': 'aoti_cuda_blob.ptd'}, {'name': 'pos_embed.bin'}] }}
       register: mirror_checks
       no_log: true
       failed_when: false
