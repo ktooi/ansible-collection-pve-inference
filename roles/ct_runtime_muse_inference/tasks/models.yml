@@ -11,11 +11,12 @@
     muse_pull_env: >-
       {{ ct_runtime_muse_inference_env | combine({'HF_TOKEN': ct_runtime_muse_inference_hf_token} if ct_runtime_muse_inference_hf_token else {}) }}
     muse_dns_error: '(?i)temporary failure in name resolution'
-    # Only switch transports for Xet response decoding errors.
+    # Limit the fallback to Xet transport failures. Keep auth and integrity errors fatal.
+    muse_xet_transport_error: '(?i)CAS Client Error:.*(?:error decoding response body|error sending request for url)'
     muse_retry_without_xet: >-
       {{ 'HF_HUB_DISABLE_XET' not in ct_runtime_muse_inference_env
          and ct_runtime_muse_inference_pull.rc | default(0) != 0
-         and ct_runtime_muse_inference_pull.stderr | default('') is search('(?i)CAS Client Error:.*error decoding response body') }}
+         and ct_runtime_muse_inference_pull.stderr | default('') is search(muse_xet_transport_error) }}
   block:
     - name: Record the prior model selection
       ansible.builtin.stat:
@@ -38,7 +39,7 @@
       no_log: "{{ ct_runtime_muse_inference_hf_token | length > 0 }}"
       notify: Restart Muse Inference
 
-    - name: Retry the Muse pull over standard HTTPS after an Xet decoding failure
+    - name: Retry the Muse pull over standard HTTPS after an Xet transport failure
       ansible.builtin.command:
         argv: "{{ muse_pull_argv }}"
       environment: "{{ muse_pull_env | combine({'HF_HUB_DISABLE_XET': '1'}) }}"

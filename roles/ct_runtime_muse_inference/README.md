@@ -175,17 +175,19 @@ Muse rechecks all three files and writes the CT's selection. To require offline
 verification, add `HF_HUB_OFFLINE: "1"` to the role environment. Remove it
 before fetching another export from the Hub. APT and pip still need sources.
 
-### Xet response decoding failures
+### Xet transfer failures
 
-When a catalog pull reports `CAS Client Error` with `error decoding response body`,
-the role retries the same Muse command once with `HF_HUB_DISABLE_XET=1`.
+When a catalog pull reports `CAS Client Error` with `error sending request for url`
+or `error decoding response body`, the role retries the same Muse command
+with `HF_HUB_DISABLE_XET=1`. It switches transports at most once per deployment.
 This uses the Hub's standard HTTPS downloader for that attempt. The service
 account, cache, variant and Muse checksum verification stay the same.
 Authentication failures and checksum mismatches stop the deployment.
 An explicit `HF_HUB_DISABLE_XET` setting in the role environment takes
 precedence and disables automatic transport switching.
 
-If the CT repeatedly encounters this Xet error, start with HTTPS directly.
+If the CT repeatedly fails to reach `cas-server.xethub.hf.co`, start with HTTPS
+directly to avoid waiting for the Xet client to exhaust its internal retries.
 Merge these **string** values into the existing host environment mapping,
 preserving any GPU and resolver options.
 

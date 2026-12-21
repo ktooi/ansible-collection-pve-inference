@@ -22,6 +22,9 @@ ROOT = Path(__file__).resolve().parents[1]
 ROLE = 'ct_runtime_muse_inference'
 DNS_ERROR = ('The cached snapshot is incomplete: 2 file(s) are missing. '
              'The Hub could not be reached (ConnectError: [Errno -3] Temporary failure in name resolution).')
+XET_SEND_ERROR = ('RuntimeError: Task error: File reconstruction error: CAS Client Error: '
+                  'Request middleware error: error sending request for url '
+                  '(https://cas-server.xethub.hf.co/reconstruction/fixture)')
 
 
 class MuseTests(unittest.TestCase):
@@ -186,6 +189,15 @@ selection.write_text(json.dumps(sys.argv[1:]))
         self.assertNotIn('RESTART MUSE', second)
         self.assertEqual(len(self.pull_log.read_text().splitlines()), 3)
 
+    def test_xet_send_failure_switches_to_https_without_retrying_xet(self):
+        self.pull_errors.write_text(json.dumps({'xet': 'Fetching 3 files\n' + XET_SEND_ERROR}))
+        result = self.play('settings', 'models', variant='cuda-int4-text-vision')
+        argv = ['pull', 'glimmer_1_5', '--variant', 'cuda-int4-text-vision']
+        self.assertEqual([json.loads(line)[:2] for line in self.pull_log.read_text().splitlines()],
+                         [[argv, None], [argv, '1']])
+        self.assertEqual(json.loads(self.selection.read_text()), argv)
+        self.assertEqual(result.count('RESTART MUSE'), 1, result)
+
     def test_dns_retry_preserves_http_environment_and_cached_selection(self):
         options = dict(variant='cuda-int4-text-vision', hf_token='private-fixture',
                        environment={'HF_HUB_DISABLE_XET': '1', 'RES_OPTIONS': 'single-request-reopen'})
@@ -223,6 +235,9 @@ selection.write_text(json.dumps(sys.argv[1:]))
     def test_pull_never_retries_auth_integrity_or_explicit_xet_failures(self):
         for error, environment in [
                 ('401 Unauthorized', {}), ('Downloaded model.pte does not match the Hub SHA-256', {}),
+                ('CAS Client Error: HTTP status client error (403 Forbidden)', {}),
+                ('error sending request for url (https://huggingface.co/fixture)', {}),
+                (XET_SEND_ERROR, {'HF_HUB_DISABLE_XET': '0'}),
                 ('CAS Client Error: error decoding response body', {'HF_HUB_DISABLE_XET': '0'})]:
             with self.subTest(error=error):
                 self.pull_errors.write_text(json.dumps({'xet': error}))
