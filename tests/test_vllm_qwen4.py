@@ -1,5 +1,6 @@
 """Exercise the Qwen4 examples without fetching weights or requiring CUDA."""
 
+import errno
 import http.server
 import json
 import os
@@ -163,20 +164,33 @@ log.write_text(json.dumps(sys.argv[1:]))
             tools.ToolParserManager.list_registered.return_value = ['qwen4']
             torch.cuda.device_count.return_value = 2
             nodes = [Path(f'/dev/nvidia{i}') for i in range(4)]
-            with patch.object(Path, 'glob', return_value=nodes[:2]), patch.object(Path, 'is_char_device', return_value=True):
+            with (patch.object(Path, 'glob', return_value=nodes[:2]) as devices,
+                  patch.object(Path, 'is_char_device', return_value=True),
+                  patch.object(os, 'open', return_value=123) as device_open,
+                  patch.object(os, 'close') as device_close):
                 with self.assertRaisesRegex(SystemExit, 'requires 4 GPUs') as error:
                     runpy.run_path(script)
                 self.assertIn('TP=4, PP=1', str(error.exception))
                 self.assertIn('nvidia0, nvidia1', str(error.exception))
                 self.assertIn('ct_instance_nvidia_gpus', str(error.exception))
-            with patch.object(Path, 'glob', return_value=nodes), patch.object(Path, 'is_char_device', return_value=True):
+                devices.return_value = nodes
                 with patch.dict(os.environ, CUDA_VISIBLE_DEVICES='0,1'), self.assertRaises(SystemExit) as error:
                     runpy.run_path(script)
                 self.assertIn('CUDA_VISIBLE_DEVICES is set', str(error.exception))
+                self.assertIn('Device open errors: none', str(error.exception))
                 self.assertIn('cgroup', str(error.exception))
                 self.assertNotIn('ct_instance_nvidia_gpus', str(error.exception))
-            torch.cuda.device_count.return_value = 4
-            runpy.run_path(script)
+                device_close.reset_mock()
+                device_open.side_effect = [10, 11, PermissionError(errno.EPERM, 'blocked'),
+                                           PermissionError(errno.EACCES, 'denied')]
+                with self.assertRaisesRegex(SystemExit, 'nvidia2=EPERM, nvidia3=EACCES') as error:
+                    runpy.run_path(script)
+                self.assertIn('ct_instance_nvidia_gpus', str(error.exception))
+                self.assertEqual([c.args[0] for c in device_close.call_args_list], [10, 11])
+                device_open.reset_mock()
+                torch.cuda.device_count.return_value = 4
+                runpy.run_path(script)
+                device_open.assert_not_called()
             torch.cuda.mem_get_info.assert_not_called()
             sys.argv[-1] = '1024'
             gib = 1024**3

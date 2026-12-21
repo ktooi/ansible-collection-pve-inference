@@ -65,15 +65,40 @@ ls -l /dev/nvidia[0-9]*
 pct config "$VMID" | grep -E 'nvidia|devices.allow|^dev[0-9]+:'
 ```
 
-Inside the **CT**, use the Qwen4 venv and check for a CUDA device mask.
+Inside the **CT**, check for a CUDA device mask, per-device mounts and
+access errors. This works without `nvidia-smi`.
 
 ```sh
-ls -l /dev/nvidia[0-9]*
-nvidia-smi -L
-/opt/inference/qwen4-venv/bin/python -I -c 'import os, torch; print("CUDA_VISIBLE_DEVICES", repr(os.getenv("CUDA_VISIBLE_DEVICES")), "GPUs", torch.cuda.device_count())'
+/opt/inference/qwen4-venv/bin/python -I - <<'PY'
+import errno
+import os
+import torch
+
+print("CUDA_VISIBLE_DEVICES", repr(os.getenv("CUDA_VISIBLE_DEVICES")))
+with open("/proc/self/mountinfo") as source:
+    mounts = {line.split()[4] for line in source}
+for i in range(4):
+    node = f"/dev/nvidia{i}"
+    try:
+        os.close(os.open(node, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK))
+        status = "OK"
+    except OSError as exc:
+        status = errno.errorcode.get(exc.errno, exc.errno)
+    print(node, status, "mountpoint=", node in mounts)
+print("PyTorch GPU count", torch.cuda.device_count())
+PY
 ```
 
-If only GPU 0 and 1 are mounted, check the existing CT definition used by
+Device nodes can be present with mode `0666` while the LXC device cgroup
+still denies access. When PyTorch reports too few GPUs, the role now opens
+and closes each numbered GPU node and reports errors such as `nvidia2=EPERM`.
+With the collection's per-device binds, `EPERM` and `mountpoint=False` for
+GPUs 2 and 3 warrant checking **both** the `lxc.mount.entry` and
+`lxc.cgroup2.devices.allow` entries on the PVE host. For devices 195:2 and
+195:3, look for those specific major/minor pairs. Changing file modes
+cannot grant cgroup access.
+
+If only GPUs 0 and 1 are configured, check the existing CT definition used by
 `playbooks/ct_create.yml`. Automatic NVIDIA passthrough defaults to those
 two devices. For a host with four intended devices numbered 0 through 3,
 include the following in the **PVE-side CT definition**.
@@ -91,8 +116,13 @@ on the correct PVE node with the original VMID and other CT settings.
 the interruption, confirm PyTorch sees four devices, then rerun
 `runtime_vllm.yml` against the CT.
 
-If four nodes already exist in the CT, check `CUDA_VISIBLE_DEVICES` in
-the task environment, cgroup permissions and driver access. Reducing TP to
+If the saved definition already includes all four GPUs, compare it to the
+running CT. The role skips the restart when its block is unchanged. Apply
+pending mount changes with a scheduled CT shutdown and start. If all four
+devices open, check `CUDA_VISIBLE_DEVICES` in the task environment and
+driver access. The optional `ct_instance_nvidia_bind_nvidia_smi: true`
+exposes the host utility in a CT using host driver libraries. It does
+not grant GPU access. Reducing TP to
 two halves the aggregate memory budget at the same utilization and may
 leave too little KV cache for 256K.
 

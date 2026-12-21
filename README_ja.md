@@ -526,7 +526,9 @@ MIT
 
 4 枚構成で PyTorch が 2 枚しか認識しない場合は [GPU の確認手順](examples/vllm/README.md#when-pytorch-sees-only-two-of-four-gpus)
 を参照してください。PVE 側の CT 定義で `ct_instance_nvidia_gpus` を省略すると、自動パススルーの
-対象は GPU 0・1 に限られます。管理ブロック変更時は既定で CT が再起動します。
+対象は GPU 0・1 に限られます。`/dev/nvidia2` などが存在しても、開く際に `EPERM` が出る場合は
+PVE 側で各 GPU のマウントと cgroup のデバイス許可を確認してください。`nvidia-smi` がなくても
+上の手順で確認できます。管理ブロック変更時は既定で CT が再起動します。
 
 公式モデル向けの 2 構成では `--trust-remote-code` を指定しています。コードとリビジョンを
 確認してから利用してください。全構成で専用の仮想環境に vLLM の nightly を導入し、
