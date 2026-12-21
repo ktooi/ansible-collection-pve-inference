@@ -1,0 +1,33 @@
+---
+- name: Resolve the vLLM endpoint inside the guest
+  ansible.builtin.set_fact:
+    ct_runtime_vllm_api: >-
+      http://{{ ('[' ~ host ~ ']') if ':' in host else host }}:{{ ct_runtime_vllm_port | int }}
+  vars:
+    host: "{{ {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(ct_runtime_vllm_bind_host, ct_runtime_vllm_bind_host) }}"
+
+- name: Wait for vLLM to load the model
+  ansible.builtin.uri:
+    url: "{{ ct_runtime_vllm_api }}/health"
+    use_proxy: false
+    timeout: 5
+  register: ct_runtime_vllm_health
+  until: ct_runtime_vllm_health.status | default(0) == 200
+  retries: "{{ ct_runtime_vllm_readiness_retries }}"
+  delay: "{{ ct_runtime_vllm_readiness_delay }}"
+
+- name: Check that vLLM serves the requested model ID
+  ansible.builtin.uri:
+    url: "{{ ct_runtime_vllm_api }}/v1/models"
+    use_proxy: false
+    timeout: 10
+  vars:
+    expected_id: >-
+      {{ ct_runtime_vllm_served_model_name_effective
+         if ct_runtime_vllm_backend == 'core' and ct_runtime_vllm_pass_served_model_name
+         and ct_runtime_vllm_served_model_name_effective | default('') | length > 0
+         else ct_runtime_vllm_model }}
+  register: ct_runtime_vllm_models
+  failed_when: >-
+    ct_runtime_vllm_models.status | default(0) != 200 or
+    expected_id not in (ct_runtime_vllm_models.json.data | default([]) | map(attribute='id') | list)

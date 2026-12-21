@@ -1,0 +1,21 @@
+---
+- name: Validate vLLM nightly and API options
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_vllm_nightly_commit is string
+      - ct_runtime_vllm_nightly_commit == '' or ct_runtime_vllm_nightly_commit is match('^[0-9a-f]{40}\Z')
+      - ct_runtime_vllm_engine_ready_timeout is integer and ct_runtime_vllm_engine_ready_timeout >= 0
+      - ct_runtime_vllm_check_ready is boolean
+      - ct_runtime_vllm_readiness_retries is integer and ct_runtime_vllm_readiness_retries > 0
+      - ct_runtime_vllm_readiness_delay is integer and ct_runtime_vllm_readiness_delay >= 0
+    fail_msg: Use a full lowercase vLLM commit SHA or an empty string, a boolean API check and integer timeouts and retries.
+
+- name: Require compatible settings for the CUDA nightly
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_vllm_backend == 'core' and ct_runtime_vllm_device == 'cuda'
+      - not ct_runtime_vllm_audio
+      - ct_runtime_vllm_version == '' and ct_runtime_vllm_torch_package == ''
+      - ct_runtime_vllm_uv_version is string and ct_runtime_vllm_uv_version is match('^[0-9]+\.[0-9]+\.[0-9]+\Z')
+    fail_msg: Use a CUDA core nightly without audio, vLLM or torch version overrides. Pin uv with a three-part version.
+  when: ct_runtime_vllm_nightly_commit != ''

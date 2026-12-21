@@ -547,6 +547,13 @@ Detailed role docs:
 
 MIT
 
+## Qwen4 on vLLM
+
+Use [the Qwen4 examples](examples/vllm/README.md) for a four-GPU BF16 trial
+or a single-GPU FP8 deployment. Both use an isolated CUDA nightly environment
+and check the OpenAI-compatible API at `127.0.0.1:8200`. Review the memory
+requirements and checkpoint code before use. GPU validation is pending.
+
 ## vLLM: STT, speaker diarization, and image/video generation
 
 `ct_runtime_vllm` supports transcription and speaker-labeled transcription with supported

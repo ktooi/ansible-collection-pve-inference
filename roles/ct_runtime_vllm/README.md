@@ -16,6 +16,14 @@ This role can consume shared values from `ct_runtime_launcher_common`, while run
     - role: ktooi.pve_inference.ct_runtime_vllm
 ```
 
+### Qwen4
+
+See [the Qwen4 deployment guide](../../examples/vllm/README.md) for a BF16
+four-GPU trial and a single-GPU FP8 recipe. The examples use a separate venv
+and service. For the official Qwen4 model IDs or a `qwen4` parser, the CUDA
+role checks model and parser registration and the visible GPU count before
+changing the service. Leave the nightly commit empty for the usual pip path.
+
 ### Tuning example
 ```yaml
 ct_runtime_vllm_model: "Qwen/Qwen3.5-27B"
@@ -129,6 +137,12 @@ flowchart TD
 | `ct_runtime_vllm_hf_token` | Hugging Face Hub token exported as `HF_TOKEN` | `""` | Empty or token string (prefer Ansible Vault) |
 | `ct_runtime_vllm_extra_args` | Extra CLI args | `""` | String |
 | `ct_runtime_vllm_version` | Pin version (optional) | `""` | Empty or semantic version string |
+| `ct_runtime_vllm_nightly_commit` | Install a CUDA 13.2 build from the official per-commit index with uv. Requires core without audio, vLLM or torch pins. | `""` | Empty or a full lowercase commit SHA |
+| `ct_runtime_vllm_uv_version` | uv release for the nightly installation | `0.13.9` | Three-part release number |
+| `ct_runtime_vllm_engine_ready_timeout` | Set `VLLM_ENGINE_READY_TIMEOUT_S` for slow engine starts | `0` | Seconds, zero keeps the upstream default |
+| `ct_runtime_vllm_check_ready` | Flush pending changes, check local `/health` and require the expected ID in `/v1/models` | `false` | Boolean, requires unauthenticated local API access |
+| `ct_runtime_vllm_readiness_retries` | Additional health check attempts | `120` | Positive integer |
+| `ct_runtime_vllm_readiness_delay` | Delay between attempts | `5` | Nonnegative seconds |
 | `ct_runtime_vllm_torch_package` | Optional pinned torch package reinstalled **after** vLLM install (for CUDA/driver alignment) | `""` | Empty or pip requirement string (e.g. `torch==2.6.0`) |
 | `ct_runtime_vllm_torch_extra_index_url` | Optional extra index URL for `ct_runtime_vllm_torch_package` | `""` | Empty or URL (e.g. `https://download.pytorch.org/whl/cu124`) |
 | `ct_runtime_vllm_torch_backend` | Informational compatibility hint only (not passed to `vllm serve`) | `""` | Empty or backend string (e.g. `cu129`) |

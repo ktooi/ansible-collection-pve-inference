@@ -1,0 +1,44 @@
+---
+# The nightly version can sort below a stable PyPI release. Resolve the exact
+# wheel version, including its local CUDA tag, before modifying the venv.
+- name: Read the official vLLM CUDA wheel manifest for the pinned commit
+  ansible.builtin.uri:
+    url: "https://wheels.vllm.ai/{{ ct_runtime_vllm_nightly_commit }}/cu132/vllm/metadata.json"
+    return_content: true
+    timeout: 30
+  register: ct_runtime_vllm_nightly_manifest
+
+- name: Resolve the nightly package version from the wheel filenames
+  ansible.builtin.set_fact:
+    ct_runtime_vllm_nightly_versions: >-
+      {{ ct_runtime_vllm_nightly_manifest.content | from_json
+         | map(attribute='filename') | select('match', '^vllm-[a-zA-Z0-9.+]+-.*[.]whl$')
+         | map('split', '-') | map(attribute=1) | unique | list }}
+
+- name: Require an unambiguous vLLM nightly build
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_vllm_nightly_versions | length == 1
+    fail_msg: The selected upstream commit does not have a unique CUDA 13.2 vLLM build. Check its nightly wheel index.
+
+- name: Install the uv resolver in the vLLM virtual environment
+  ansible.builtin.pip:
+    name: "uv=={{ ct_runtime_vllm_uv_version }}"
+    virtualenv: "{{ ct_runtime_vllm_venv }}"
+
+- name: Install the selected vLLM nightly and CUDA dependencies
+  ansible.builtin.command:
+    argv: >-
+      {{ [ct_runtime_vllm_venv ~ '/bin/uv', 'pip', 'install',
+          '--python', ct_runtime_vllm_venv ~ '/bin/python',
+          '--torch-backend=cu132', '--only-binary', 'vllm',
+          '--extra-index-url', 'https://wheels.vllm.ai/' ~ ct_runtime_vllm_nightly_commit ~ '/cu132',
+          'vllm==' ~ ct_runtime_vllm_nightly_versions[0]]
+         + ct_runtime_vllm_additional_packages }}
+    expand_argument_vars: false
+  environment:
+    UV_HTTP_TIMEOUT: "120"
+    UV_NO_PROGRESS: "1"
+  register: ct_runtime_vllm_nightly_install
+  changed_when: ct_runtime_vllm_nightly_install.stderr is search('(?m)^Installed [0-9]+ packages? ')
+  notify: Restart vllm

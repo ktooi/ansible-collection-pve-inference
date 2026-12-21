@@ -66,6 +66,9 @@ ct_runtime_vllm_extra_args: "{{ ct_runtime_launcher_extra_args | default('') }}"
 ct_runtime_vllm_lora_adapters: []
 ct_runtime_vllm_max_lora_rank: 16
 ct_runtime_vllm_version: ""
+# Full upstream commit for the CUDA 13.2 nightly index. Empty keeps the pip path.
+ct_runtime_vllm_nightly_commit: ""
+ct_runtime_vllm_uv_version: "0.13.9"
 ct_runtime_vllm_torch_package: ""
 ct_runtime_vllm_torch_extra_index_url: ""
 
@@ -107,3 +110,9 @@ ct_runtime_vllm_pip_state: present
 ct_runtime_vllm_omni_version: ""
 ct_runtime_vllm_audio: false
 ct_runtime_vllm_additional_packages: []
+
+# Zero leaves the engine timeout to vLLM. The API probe is opt-in.
+ct_runtime_vllm_engine_ready_timeout: 0
+ct_runtime_vllm_check_ready: false
+ct_runtime_vllm_readiness_retries: 120
+ct_runtime_vllm_readiness_delay: 5

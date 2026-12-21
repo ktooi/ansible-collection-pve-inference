@@ -508,6 +508,18 @@ Role 詳細:
 
 MIT
 
+## vLLM で Qwen4 を使う
+
+[Qwen4 の導入手順](examples/vllm/README.md) に RTX 3090 × 4 向けの
+[BF16 構成](examples/vllm/qwen4-35b-a3b.yml) と H100/H200 など 1 枚向けの
+[FP8 構成](examples/vllm/qwen4-35b-a3b-fp8.yml) を用意しています。どちらも
+専用の仮想環境に vLLM の nightly を導入し、`127.0.0.1:8200` でモデル ID
+`qwen4` を確認します。実機での推論は未検証です。
+
+BF16 では重み用の VRAM 約 72.7 GB に加えて、CT 側の RAM に約 41 GB の
+N-gram テーブルと実行用の余裕が必要です。設定例ではモデルのコードを実行できる
+`--trust-remote-code` を指定しています。信頼できるモデルとリビジョンを選んでください。
+
 ## vLLM: STT・話者分離・画像/動画生成
 
 `ct_runtime_vllm` は通常の vLLM による文字起こし・対応モデルでの話者分離付き文字起こし、
