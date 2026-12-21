@@ -127,25 +127,39 @@ The corresponding `cuda-nvfp4-*` exports require SM120. Automatic selection
 uses INT4 on SM80–119 and NVFP4 on SM120. Choose INT4 explicitly on SM121+.
 See [the catalog subset](vars/main.yml) for Glimmer 1.0 CUDA variants.
 
-### Temporary DNS failures during pull
+### DNS failures and refused connections during pull
 
-If an incomplete snapshot error includes `Temporary failure in name resolution`,
-keep the cache. The role retries the same command twice on that error, including
-after an Xet fallback. A persistent DNS failure stops deployment. Longer HTTP
-timeouts cannot repair DNS. Test resolution from the CT as the Muse user with
-the same resolver settings as the pull.
+Keep the cache if an incomplete snapshot error includes `Temporary failure in
+name resolution` or `[Errno 111] Connection refused`. The two errors share a
+limit of two retries per transport by default. After an Xet fallback the
+retries stay on standard HTTPS. Persistent failures stop deployment before
+the service restart. Longer HTTP timeouts cannot repair a refused connection.
+
+For Glimmer 1.5, compare metadata requests from inside the CT using the Muse
+user and the installed Hub client. This fetches no weights. The example uses
+the default paths and public endpoint. If using a proxy or alternate
+`HF_ENDPOINT`, apply the same settings as the role to both probes.
 
 ```sh
 cat /etc/resolv.conf
-sudo -u muse-inference getent ahosts huggingface.co
-sudo -u muse-inference env RES_OPTIONS=single-request-reopen getent ahosts huggingface.co
-sudo -u muse-inference curl -sSI --max-time 15 https://huggingface.co/ -o /dev/null -w '%{http_code}\n'
+for options in '' single-request-reopen; do
+  echo "RES_OPTIONS=$options"
+  sudo -u muse-inference env RES_OPTIONS="$options" HF_HOME=/var/lib/muse-inference/huggingface \
+    /opt/muse-inference/venv/bin/python - <<'PY'
+from huggingface_hub import HfApi
+repo = "meta-models/Muse-Glimmer-1.5-30B-ExecuTorch"
+print(HfApi().model_info(repo, revision="main", timeout=15, token=False).sha)
+PY
+done
 ```
 
-If only the second lookup reliably works, use the `RES_OPTIONS` example above.
-If both fail, check the CT's configured DNS servers, routing and DNS firewall
-rules. Also check any proxy and HTTPS access to Hub redirect destinations.
-Once connectivity returns, rerun the playbook to finish and verify the export.
+If only the second request reliably prints a commit, use the `RES_OPTIONS`
+example above. If both fail to resolve, check the CT's DNS servers and routing.
+For a persistent refusal, check the configured proxy and outbound TCP 443
+from the CT to the Hub. The error alone cannot identify which system refused
+the connection. A successful metadata request still requires HTTPS access to
+the file redirect destinations for downloads. If CT access remains blocked,
+use the SSH staging procedure below.
 
 ### Stage Glimmer 1.5 INT4 vision from a connected machine
 
@@ -239,7 +253,7 @@ take precedence. No shell command or generic launcher argument string is evaluat
 | `pip_resume_retries` | `5` | Attempts to resume or restart a partial download on supported pip versions |
 | `pip_install_retries` | `1` | Additional Ansible attempts after transfer errors. Set to zero to disable task retries. |
 | `pip_wheelhouse` | empty | Absolute directory of trusted wheels on the CT. Empty uses the configured pip index. |
-| `pull_dns_retries` | `2` | Additional attempts per pull transport after temporary DNS failures. Zero disables these retries. |
+| `pull_network_retries` | `2` | Additional attempts per transport for temporary DNS failures and refused connections. Zero disables these retries. Inherits the previous `pull_dns_retries` value when set unless explicitly overridden. |
 | `model` | `glimmer_1_5` | Catalog name or local tokenizer profile, also accepts `glimmer_1_0` |
 | `variant` | empty | Automatic catalog selection or explicit CUDA variant |
 | `local_model`, `tokenizer` | empty | Local program and optional absolute tokenizer directory. Bundled tokenizer follows the profile. |

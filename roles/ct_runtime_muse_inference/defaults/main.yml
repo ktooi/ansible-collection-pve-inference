@@ -26,7 +26,8 @@ ct_runtime_muse_inference_artifacts: []
 ct_runtime_muse_inference_tokenizer: ""
 ct_runtime_muse_inference_hf_cache_dir: "{{ ct_runtime_muse_inference_home }}/huggingface"
 ct_runtime_muse_inference_hf_token: ""
-ct_runtime_muse_inference_pull_dns_retries: 2
+# Keep existing inventory overrides, including zero, for the shared retry limit.
+ct_runtime_muse_inference_pull_network_retries: "{{ ct_runtime_muse_inference_pull_dns_retries | default(2) }}"
 ct_runtime_muse_inference_environment: {}
 ct_runtime_muse_inference_require_nvidia_smi: true
 

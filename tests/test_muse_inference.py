@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ROLE = 'ct_runtime_muse_inference'
 DNS_ERROR = ('The cached snapshot is incomplete: 2 file(s) are missing. '
              'The Hub could not be reached (ConnectError: [Errno -3] Temporary failure in name resolution).')
+REFUSED = ('The cached snapshot is incomplete: 2 file(s) are missing. '
+           'The Hub could not be reached (ConnectError: [Errno 111] Connection refused).')
 XET_SEND_ERROR = ('RuntimeError: Task error: File reconstruction error: CAS Client Error: '
                   'Request middleware error: error sending request for url '
                   '(https://cas-server.xethub.hf.co/reconstruction/fixture)')
@@ -132,6 +134,7 @@ selection.write_text(json.dumps(sys.argv[1:]))
         for values in [dict(port=65536), dict(concurrency=65), dict(version='latest'),
                        dict(pip_timeout=0), dict(pip_retries=-1), dict(pip_resume_retries=True),
                        dict(pip_install_retries=-1), dict(pull_dns_retries=-1),
+                       dict(pull_network_retries=-1), dict(pull_network_retries=True),
                        dict(pip_wheelhouse='https://invalid.example/wheels'),
                        dict(pip_wheelhouse='/opt/wheels/../untrusted'),
                        dict(dflash='false'), dict(variant='metal-int4-text'),
@@ -220,6 +223,31 @@ selection.write_text(json.dumps(sys.argv[1:]))
         self.assertEqual([json.loads(line)[1] for line in self.pull_log.read_text().splitlines()],
                          [None, '1', '1'])
         self.assertEqual(result.count('RESTART MUSE'), 1, result)
+
+    def test_refused_https_after_xet_failure_retries_only_https(self):
+        self.pull_errors.write_text(json.dumps({'xet': XET_SEND_ERROR, 'http': [REFUSED]}))
+        result = self.play('settings', 'models', variant='cuda-int4-text-vision',
+                           hf_token='private-fixture', environment={'RES_OPTIONS': 'single-request-reopen'})
+        argv = ['pull', 'glimmer_1_5', '--variant', 'cuda-int4-text-vision']
+        self.assertEqual([json.loads(line) for line in self.pull_log.read_text().splitlines()],
+                         [[argv, transport, 'single-request-reopen', True] for transport in [None, '1', '1']])
+        self.assertNotIn('private-fixture', result)
+        self.assertEqual(json.loads(self.selection.read_text()), argv)
+        self.assertEqual(result.count('RESTART MUSE'), 1, result)
+
+    def test_refusal_and_dns_share_one_limit_without_changing_selection(self):
+        self.selection.parent.mkdir(parents=True)
+        self.selection.write_text('prior selection')
+        for retries, errors in [(0, [REFUSED]), (1, [DNS_ERROR, REFUSED])]:
+            with self.subTest(retries=retries):
+                self.pull_errors.write_text(json.dumps({'http': errors}))
+                self.pull_log.write_text('')
+                result = self.play('settings', 'models', success=False, pull_network_retries=retries,
+                                   environment={'HF_HUB_DISABLE_XET': '1'})
+                self.assertEqual(len(self.pull_log.read_text().splitlines()), retries + 1)
+                self.assertIn('[Errno 111] Connection refused', result)
+                self.assertEqual(self.selection.read_text(), 'prior selection')
+                self.assertNotIn('RESTART MUSE', result)
 
     def test_persistent_dns_failure_exhausts_only_configured_retries(self):
         self.pull_errors.write_text(json.dumps({'xet': DNS_ERROR}))

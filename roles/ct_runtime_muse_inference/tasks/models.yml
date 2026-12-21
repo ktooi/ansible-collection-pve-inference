@@ -10,7 +10,7 @@
          + (['--variant', ct_runtime_muse_inference_variant] if ct_runtime_muse_inference_variant else []) }}
     muse_pull_env: >-
       {{ ct_runtime_muse_inference_env | combine({'HF_TOKEN': ct_runtime_muse_inference_hf_token} if ct_runtime_muse_inference_hf_token else {}) }}
-    muse_dns_error: '(?i)temporary failure in name resolution'
+    muse_network_error: '(?i)temporary failure in name resolution|\[Errno 111\] Connection refused'
     # Limit the fallback to Xet transport failures. Keep auth and integrity errors fatal.
     muse_xet_transport_error: '(?i)CAS Client Error:.*(?:error decoding response body|error sending request for url)'
     muse_retry_without_xet: >-
@@ -29,10 +29,10 @@
       environment: "{{ muse_pull_env }}"
       register: ct_runtime_muse_inference_pull
       failed_when: ct_runtime_muse_inference_pull.rc | default(1) != 0 and not muse_retry_without_xet
-      retries: "{{ ct_runtime_muse_inference_pull_dns_retries }}"
+      retries: "{{ ct_runtime_muse_inference_pull_network_retries }}"
       until: >-
         ct_runtime_muse_inference_pull is succeeded or
-        ct_runtime_muse_inference_pull.stderr | default('') is not search(muse_dns_error)
+        ct_runtime_muse_inference_pull.stderr | default('') is not search(muse_network_error)
       changed_when: >-
         ct_runtime_muse_inference_pull.rc | default(1) == 0 and
         'Using downloaded model:' not in ct_runtime_muse_inference_pull.stdout
@@ -45,10 +45,10 @@
       environment: "{{ muse_pull_env | combine({'HF_HUB_DISABLE_XET': '1'}) }}"
       when: muse_retry_without_xet
       register: ct_runtime_muse_inference_http_pull
-      retries: "{{ ct_runtime_muse_inference_pull_dns_retries }}"
+      retries: "{{ ct_runtime_muse_inference_pull_network_retries }}"
       until: >-
         ct_runtime_muse_inference_http_pull is succeeded or
-        ct_runtime_muse_inference_http_pull.stderr | default('') is not search(muse_dns_error)
+        ct_runtime_muse_inference_http_pull.stderr | default('') is not search(muse_network_error)
       changed_when: >-
         ct_runtime_muse_inference_http_pull.rc | default(1) == 0 and
         'Using downloaded model:' not in ct_runtime_muse_inference_http_pull.stdout
