@@ -4,6 +4,7 @@ import ctypes
 import functools
 import grp
 import hashlib
+import http.client
 import http.server
 import runpy
 import json
@@ -358,6 +359,71 @@ tar --no-overwrite-dir -C "$CT" -xf -
             self.assertIn(message, output)
             self.assertIn('pos_embed.bin', output)
         self.assertFalse(self.pull_log.exists())
+
+    def test_mirror_check_reports_get_errors_despite_successful_head(self):
+        examples = ROOT / 'examples/muse-inference'
+        inventory = self.root / 'inventory.ini'
+        inventory.write_text('[ct_targets]\nlocalhost ansible_connection=local\n')
+        files = ('model.pte', 'aoti_cuda_blob.ptd', 'pos_embed.bin')
+        requests = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_HEAD(self):
+                self.send_response(200)
+                self.end_headers()
+
+            def do_GET(self):
+                requests.append((self.path, self.headers.get('User-Agent')))
+                if self.path.endswith('aoti_cuda_blob.ptd'):
+                    self.send_error(403, 'private-server-message')
+                    return
+                self.send_response(200)
+                html = self.path.endswith('pos_embed.bin')
+                self.send_header('Content-Type', 'text/html' if html else 'application/octet-stream')
+                self.send_header('Content-Length', '15' if html else '12000000000')
+                self.end_headers()
+                # The probe should close the connection without waiting for the body.
+                self.connection.settimeout(5)
+                self.connection.recv(1)
+
+        with http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                for name in files:
+                    conn = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=5)
+                    conn.request('HEAD', '/private-path/' + name)
+                    with conn.getresponse() as response:
+                        self.assertEqual(response.status, 200)
+                    conn.close()
+                values = dict(ansible_become=False, ansible_python_interpreter=sys.executable,
+                              muse_mirror_url=f'http://127.0.0.1:{server.server_port}/private-path',
+                              muse_mirror_revision='fixture', muse_mirror_dir=str(self.root / 'export'),
+                              muse_mirror_sha256={name: 'a' * 64 for name in files},
+                              ct_model_artifacts_timeout=2, ct_model_artifacts_use_proxy=False)
+                result = subprocess.run(
+                    ['ansible-playbook', '-i', str(inventory), str(examples / 'check-mirror.yml'),
+                     '-e', '@' + str(examples / 'glimmer-vision-mirror.yml'), '-e', json.dumps(values)],
+                    capture_output=True, text=True, timeout=30,
+                    env=dict(os.environ, ANSIBLE_HOME=str(self.root / 'ansible'),
+                             ANSIBLE_COLLECTIONS_PATH=str(self.root / 'collections'), ANSIBLE_NOCOLOR='1',
+                             http_proxy='http://127.0.0.1:1', no_proxy=''))
+            finally:
+                server.shutdown()
+                thread.join()
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 2, output)
+        self.assertEqual(requests, [('/private-path/' + name, 'ansible-httpget') for name in files], output)
+        self.assertIn('model.pte GET HTTP 200', output)
+        self.assertIn('12000000000 bytes', output)
+        self.assertIn('aoti_cuda_blob.ptd GET HTTP 403', output)
+        self.assertIn('pos_embed.bin GET HTTP 200 HTML', output)
+        self.assertNotIn('private-path', output)
+        self.assertNotIn('private-server-message', output)
+        self.assertFalse((self.root / 'export').exists())
 
     def test_vision_mirror_example_uses_git_pins_and_skips_the_hub(self):
         examples = ROOT / 'examples/muse-inference'

@@ -79,9 +79,25 @@ for file in model.pte aoti_cuda_blob.ptd pos_embed.bin; do
 done
 ```
 
-These HEAD requests avoid downloading weights. The example server returns
-200 for each file. Some repository managers disable HEAD. In that case use
-the status reported by Ansible's GET. Keep `ct_model_artifacts_no_log` enabled.
+HEAD only checks the response headers for the URL in the CT shell. If HEAD
+succeeds but the download fails, check GET from the **controller** with the
+same inventory, limit and Vars as the deployment. Replace the deployment
+playbook path with [check-mirror.yml](check-mirror.yml). For example, from
+the collection root run the following with your actual mirror address.
+
+```sh
+ansible-playbook -i inventory.ini examples/muse-inference/check-mirror.yml --limit ct-meta-inference \
+  -e @examples/muse-inference/glimmer-vision-mirror.yml \
+  -e @"$HOME/glimmer-pins.json" \
+  -e muse_mirror_url=http://192.0.2.10:8080
+```
+
+The probe runs on the CT with privilege escalation and the configured proxy,
+TLS, resolver and header settings. It reports each GET status and advertised
+size, flags HTML or empty responses and hides URLs and headers. It closes
+successful binary streams without saving weights. The mirror may log a client
+disconnect. A 200 response alone cannot verify the full transfer or SHA-256.
+Keep `ct_model_artifacts_no_log` enabled for the deployment.
 
 - **404** — check the document root, path, filename case and effective
   `muse_mirror_url`. Earlier example files assigned a sample address that
@@ -89,8 +105,8 @@ the status reported by Ansible's GET. Keep `ct_model_artifacts_no_log` enabled.
 - **401 or 403** — check read access, authentication and proxy policy.
 - **000 or connection errors** — check the bind address, TCP port and firewall
   between the CT and mirror. The CT's loopback address points to itself.
-- **Proxy errors** — compare with `curl --noproxy '*' -sSI -o /dev/null -w '%{http_code}\n' "$base/model.pte"`.
-  When direct LAN access is intended and works, set
+- **Proxy errors** — if direct LAN access is intended, repeat the GET check
+  with `-e '{"ct_model_artifacts_use_proxy":false}'`. If that works, set
   `ct_model_artifacts_use_proxy: false` for this CT. This affects all files
   in the managed artifact list.
 - **Checksum verification failed** — verify the published bytes, revision
