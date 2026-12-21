@@ -5,6 +5,16 @@
   when: ct_runtime_muse_inference_local_model == ''
   vars:
     selection_path: "{{ ct_runtime_muse_inference_env.XDG_DATA_HOME }}/muse-inference/default-model"
+    muse_pull_argv: >-
+      {{ [ct_runtime_muse_inference_venv ~ '/bin/muse-inference', 'pull', ct_runtime_muse_inference_model]
+         + (['--variant', ct_runtime_muse_inference_variant] if ct_runtime_muse_inference_variant else []) }}
+    muse_pull_env: >-
+      {{ ct_runtime_muse_inference_env | combine({'HF_TOKEN': ct_runtime_muse_inference_hf_token} if ct_runtime_muse_inference_hf_token else {}) }}
+    # Only retry the Xet response decoding failure, and honor explicit transport settings.
+    muse_retry_without_xet: >-
+      {{ 'HF_HUB_DISABLE_XET' not in ct_runtime_muse_inference_env
+         and ct_runtime_muse_inference_pull.rc | default(0) != 0
+         and ct_runtime_muse_inference_pull.stderr | default('') is search('(?i)CAS Client Error:.*error decoding response body') }}
   block:
     - name: Record the prior model selection
       ansible.builtin.stat:
@@ -13,13 +23,25 @@
 
     - name: Pull or verify the cached Muse export
       ansible.builtin.command:
-        argv: >-
-          {{ [ct_runtime_muse_inference_venv ~ '/bin/muse-inference', 'pull', ct_runtime_muse_inference_model]
-             + (['--variant', ct_runtime_muse_inference_variant] if ct_runtime_muse_inference_variant else []) }}
-      environment: >-
-        {{ ct_runtime_muse_inference_env | combine({'HF_TOKEN': ct_runtime_muse_inference_hf_token} if ct_runtime_muse_inference_hf_token else {}) }}
+        argv: "{{ muse_pull_argv }}"
+      environment: "{{ muse_pull_env }}"
       register: ct_runtime_muse_inference_pull
-      changed_when: "'Using downloaded model:' not in ct_runtime_muse_inference_pull.stdout"
+      failed_when: ct_runtime_muse_inference_pull.rc | default(1) != 0 and not muse_retry_without_xet
+      changed_when: >-
+        ct_runtime_muse_inference_pull.rc | default(1) == 0 and
+        'Using downloaded model:' not in ct_runtime_muse_inference_pull.stdout
+      no_log: "{{ ct_runtime_muse_inference_hf_token | length > 0 }}"
+      notify: Restart Muse Inference
+
+    - name: Retry the Muse pull over standard HTTPS after an Xet decoding failure
+      ansible.builtin.command:
+        argv: "{{ muse_pull_argv }}"
+      environment: "{{ muse_pull_env | combine({'HF_HUB_DISABLE_XET': '1'}) }}"
+      when: muse_retry_without_xet
+      register: ct_runtime_muse_inference_http_pull
+      changed_when: >-
+        ct_runtime_muse_inference_http_pull.rc | default(1) == 0 and
+        'Using downloaded model:' not in ct_runtime_muse_inference_http_pull.stdout
       no_log: "{{ ct_runtime_muse_inference_hf_token | length > 0 }}"
       notify: Restart Muse Inference
 

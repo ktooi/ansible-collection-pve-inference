@@ -40,11 +40,22 @@ class MuseTests(unittest.TestCase):
         (self.venv / 'bin').mkdir(parents=True)
         (self.venv / 'bin/python').symlink_to(sys.executable)
         self.binary = self.venv / 'bin/muse-inference'
+        self.pull_errors = self.binary.parent / 'pull-errors.json'
+        self.pull_log = self.binary.parent / 'pulls.jsonl'
         self.binary.write_text(f'#!{sys.executable}\n' + """
 import json, os, sys
 from pathlib import Path
 assert sys.argv[1] == 'pull'
 assert os.environ['HF_HOME'] == os.environ['HOME'] + '/huggingface'
+root = Path(__file__).parent
+transport = os.getenv('HF_HUB_DISABLE_XET')
+with (root / 'pulls.jsonl').open('a') as log:
+    print(json.dumps([sys.argv[1:], transport, os.getenv('RES_OPTIONS'), bool(os.getenv('HF_TOKEN'))]), file=log)
+errors = root / 'pull-errors.json'
+if errors.exists():
+    error = json.loads(errors.read_text()).get('http' if transport == '1' else 'xet')
+    if error:
+        sys.exit(error)
 selection = Path(os.environ['XDG_DATA_HOME']) / 'muse-inference/default-model'
 selection.parent.mkdir(parents=True, exist_ok=True)
 if selection.exists():
@@ -95,10 +106,12 @@ selection.write_text(json.dumps(sys.argv[1:]))
             'hosts': 'localhost', 'gather_facts': False, 'tasks': tasks,
             'vars': {**self.values, **{ROLE + '_' + k: v for k, v in settings.items()}},
         }]))
+        env = os.environ.copy()
+        env.pop('HF_HUB_DISABLE_XET', None)
         result = subprocess.run(
             ['ansible-playbook', '-i', 'localhost,', '-c', 'local', str(play)]
             + (['--check'] if check else []), capture_output=True, text=True, timeout=60,
-            env=dict(os.environ, ANSIBLE_HOME=str(self.root / 'ansible'),
+            env=dict(env, ANSIBLE_HOME=str(self.root / 'ansible'),
                      ANSIBLE_COLLECTIONS_PATH=str(self.root / 'collections'),
                      ANSIBLE_NOCOLOR='1', ANSIBLE_INJECT_FACT_VARS='False'))
         output = result.stdout + result.stderr
@@ -145,6 +158,51 @@ selection.write_text(json.dumps(sys.argv[1:]))
         self.assertNotIn('RESTART MUSE', second)
         options['variant'] = 'cuda-int4-text-vision'
         self.assertIn('RESTART MUSE', self.play(*parts, **options))
+
+    def test_xet_body_failure_falls_back_once_and_keeps_selection_and_secrets(self):
+        self.pull_errors.write_text(json.dumps({
+            'xet': 'RuntimeError: Task error: File reconstruction error: CAS Client Error: '
+                   'Format error: I/O error: error decoding response body',
+        }))
+        options = dict(variant='cuda-int4-text-vision', hf_token='private-fixture',
+                       environment={'RES_OPTIONS': 'single-request-reopen'})
+        result = self.play('settings', 'models', **options)
+        argv = ['pull', 'glimmer_1_5', '--variant', 'cuda-int4-text-vision']
+        self.assertEqual([json.loads(line) for line in self.pull_log.read_text().splitlines()],
+                         [[argv, None, 'single-request-reopen', True],
+                          [argv, '1', 'single-request-reopen', True]])
+        self.assertNotIn('private-fixture', result)
+        self.assertEqual(json.loads(self.selection.read_text()), argv)
+        self.assertEqual(result.count('RESTART MUSE'), 1, result)
+        options['environment']['HF_HUB_DISABLE_XET'] = '1'
+        second = self.play('settings', 'models', **options)
+        self.assertIn('changed=0', second)
+        self.assertNotIn('RESTART MUSE', second)
+        self.assertEqual(len(self.pull_log.read_text().splitlines()), 3)
+
+    def test_pull_never_retries_auth_integrity_or_explicit_xet_failures(self):
+        for error, environment in [
+                ('401 Unauthorized', {}), ('Downloaded model.pte does not match the Hub SHA-256', {}),
+                ('CAS Client Error: error decoding response body', {'HF_HUB_DISABLE_XET': '0'})]:
+            with self.subTest(error=error):
+                self.pull_errors.write_text(json.dumps({'xet': error}))
+                self.pull_log.write_text('')
+                output = self.play('settings', 'models', success=False, environment=environment)
+                self.assertEqual(len(self.pull_log.read_text().splitlines()), 1)
+                self.assertIn(error, output)
+                self.assertNotIn('RESTART MUSE', output)
+                self.assertFalse(self.selection.exists())
+
+    def test_http_fallback_failure_stops_before_restart(self):
+        self.pull_errors.write_text(json.dumps({
+            'xet': 'CAS Client Error: Format error: error decoding response body',
+            'http': 'HTTP download failed',
+        }))
+        result = self.play('settings', 'models', success=False)
+        self.assertIn('HTTP download failed', result)
+        self.assertEqual(len(self.pull_log.read_text().splitlines()), 2)
+        self.assertNotIn('RESTART MUSE', result)
+        self.assertFalse(self.selection.exists())
 
     def test_local_export_needs_cuda_data_and_uses_glimmer_1_0_profile(self):
         model = self.root / 'text "local".pte'

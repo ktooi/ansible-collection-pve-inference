@@ -127,6 +127,34 @@ The corresponding `cuda-nvfp4-*` exports require SM120. Automatic selection
 uses INT4 on SM80–119 and NVFP4 on SM120. Choose INT4 explicitly on SM121+.
 See [the catalog subset](vars/main.yml) for Glimmer 1.0 CUDA variants.
 
+### Xet response decoding failures
+
+When a catalog pull reports `CAS Client Error` with `error decoding response body`,
+the role retries the same Muse command once with `HF_HUB_DISABLE_XET=1`.
+This uses the Hub's standard HTTPS downloader for that attempt. The service
+account, cache, variant and Muse checksum verification stay the same.
+Authentication failures and checksum mismatches stop the deployment.
+An explicit `HF_HUB_DISABLE_XET` setting in the role environment takes
+precedence and disables automatic transport switching.
+
+If the CT repeatedly encounters this Xet error, start with HTTPS directly.
+Merge these **string** values into the existing host environment mapping,
+preserving any GPU and resolver options.
+
+```yaml
+ct_runtime_muse_inference_environment:
+  HF_HUB_DISABLE_XET: "1"
+  HF_HUB_DOWNLOAD_TIMEOUT: "120"
+  HF_HUB_ETAG_TIMEOUT: "60"
+```
+
+The timeouts are in seconds for HTTP transfers and metadata requests.
+Keep the existing cache. Complete files can be reused, but a partial file
+may need to download again. HTTPS still requires access to the Hub and its
+redirect destinations. Check CT and backing-pool space before retrying.
+
+### Local models
+
 **Local CUDA export.** Set an absolute `.pte` path, keep its matching
 `aoti_cuda_blob.ptd` beside it and supply `pos_embed.bin` for a vision export.
 The program and CUDA data must both be nonempty and readable by the service
