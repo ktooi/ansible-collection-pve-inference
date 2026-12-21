@@ -51,6 +51,51 @@ cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current
   `ct_runtime_vllm_gpu_memory_utilization`. Keep the per-card margin in mind.
   The profile does not automatically reduce the context length.
 
+## When PyTorch sees only two of four GPUs
+
+The four-card profiles require four CUDA devices in the same CT (TP 4 ×
+PP 1). The role checks this before free VRAM. Compare the host's numbered
+device nodes with the CT configuration on the **PVE host**. Use the VMID
+of the existing vLLM CT.
+
+```sh
+pct list
+read -r -p "Existing vLLM CT VMID: " VMID
+ls -l /dev/nvidia[0-9]*
+pct config "$VMID" | grep -E 'nvidia|devices.allow|^dev[0-9]+:'
+```
+
+Inside the **CT**, use the Qwen4 venv and check for a CUDA device mask.
+
+```sh
+ls -l /dev/nvidia[0-9]*
+nvidia-smi -L
+/opt/inference/qwen4-venv/bin/python -I -c 'import os, torch; print("CUDA_VISIBLE_DEVICES", repr(os.getenv("CUDA_VISIBLE_DEVICES")), "GPUs", torch.cuda.device_count())'
+```
+
+If only GPU 0 and 1 are mounted, check the existing CT definition used by
+`playbooks/ct_create.yml`. Automatic NVIDIA passthrough defaults to those
+two devices. For a host with four intended devices numbered 0 through 3,
+include the following in the **PVE-side CT definition**.
+
+```yaml
+ct_instance_enable_nvidia_passthrough: true
+ct_instance_nvidia_gpus: [0, 1, 2, 3]
+```
+
+A non-empty `ct_instance_nvidia_passthrough_block` overrides automatic
+selection. Review any custom mounts and permissions before changing it.
+Reapply the [CT definition](../../roles/ct_instance/README.md#select-or-share-nvidia-gpus)
+on the correct PVE node with the original VMID and other CT settings.
+**Changing the managed block stops and starts the CT by default.** Schedule
+the interruption, confirm PyTorch sees four devices, then rerun
+`runtime_vllm.yml` against the CT.
+
+If four nodes already exist in the CT, check `CUDA_VISIBLE_DEVICES` in
+the task environment, cgroup permissions and driver access. Reducing TP to
+two halves the aggregate memory budget at the same utilization and may
+leave too little KV cache for 256K.
+
 ## Before deployment
 
 - Use a CUDA-ready CT in `ct_targets` with Python 3.11–3.14, a host driver

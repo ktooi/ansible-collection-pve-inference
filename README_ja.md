@@ -524,6 +524,10 @@ MIT
   を試せます。重みに約 72.7 GB の VRAM、N-gram テーブルに約 41 GB の RAM が必要です。
 - H100/H200 など 1 枚向けには [公式 FP8 構成](examples/vllm/qwen4-35b-a3b-fp8.yml) があります。
 
+4 枚構成で PyTorch が 2 枚しか認識しない場合は [GPU の確認手順](examples/vllm/README.md#when-pytorch-sees-only-two-of-four-gpus)
+を参照してください。PVE 側の CT 定義で `ct_instance_nvidia_gpus` を省略すると、自動パススルーの
+対象は GPU 0・1 に限られます。管理ブロック変更時は既定で CT が再起動します。
+
 公式モデル向けの 2 構成では `--trust-remote-code` を指定しています。コードとリビジョンを
 確認してから利用してください。全構成で専用の仮想環境に vLLM の nightly を導入し、
 `127.0.0.1:8200` でモデル ID `qwen4` を確認します。実機での推論は未検証です。

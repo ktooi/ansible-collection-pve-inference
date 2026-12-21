@@ -12,11 +12,11 @@
     argv:
       - "{{ ct_runtime_vllm_venv }}/bin/python"
       - -I
-      - -c
-      - "{{ lookup('ansible.builtin.file', 'check_qwen4.py') }}"
+      - "-"
       - "{{ ct_runtime_vllm_tensor_parallel_size }}"
       - "{{ ct_runtime_vllm_pipeline_parallel_size }}"
       - "{{ ct_runtime_vllm_gpu_memory_utilization }}"
       - "{{ 0 if ct_runtime_vllm_qwen4_active.rc | default(0) == 0 else ct_runtime_vllm_qwen4_headroom_mib }}"
+    stdin: "{{ lookup('ansible.builtin.file', 'check_qwen4.py') }}"
     expand_argument_vars: false
   changed_when: false

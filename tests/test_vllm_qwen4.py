@@ -162,8 +162,19 @@ log.write_text(json.dumps(sys.argv[1:]))
                 runpy.run_path(script)
             tools.ToolParserManager.list_registered.return_value = ['qwen4']
             torch.cuda.device_count.return_value = 2
-            with self.assertRaisesRegex(SystemExit, 'requires 4 GPUs'):
-                runpy.run_path(script)
+            nodes = [Path(f'/dev/nvidia{i}') for i in range(4)]
+            with patch.object(Path, 'glob', return_value=nodes[:2]), patch.object(Path, 'is_char_device', return_value=True):
+                with self.assertRaisesRegex(SystemExit, 'requires 4 GPUs') as error:
+                    runpy.run_path(script)
+                self.assertIn('TP=4, PP=1', str(error.exception))
+                self.assertIn('nvidia0, nvidia1', str(error.exception))
+                self.assertIn('ct_instance_nvidia_gpus', str(error.exception))
+            with patch.object(Path, 'glob', return_value=nodes), patch.object(Path, 'is_char_device', return_value=True):
+                with patch.dict(os.environ, CUDA_VISIBLE_DEVICES='0,1'), self.assertRaises(SystemExit) as error:
+                    runpy.run_path(script)
+                self.assertIn('CUDA_VISIBLE_DEVICES is set', str(error.exception))
+                self.assertIn('cgroup', str(error.exception))
+                self.assertNotIn('ct_instance_nvidia_gpus', str(error.exception))
             torch.cuda.device_count.return_value = 4
             runpy.run_path(script)
             torch.cuda.mem_get_info.assert_not_called()
@@ -177,16 +188,16 @@ log.write_text(json.dumps(sys.argv[1:]))
 
     def test_memory_check_only_applies_to_cold_starts(self):
         tasks = yaml.safe_load((ROLE / 'tasks/qwen4.yml').read_text())
-        tasks[1]['ansible.builtin.command']['argv'][3] = 'preflight'
-        python = self.root / 'bin/python'
-        python.write_text('#!/bin/sh\nprintf "%s " "$@" > "' + str(self.root / 'argv') + '"\n')
-        python.chmod(0o755)
+        tasks[1]['ansible.builtin.command']['stdin'] = (
+            f'import sys, json\nfrom pathlib import Path\nPath("{self.root}/argv").write_text(json.dumps(sys.argv))'
+        )
+        (self.root / 'bin/python').symlink_to(sys.executable)
         for rc, margin, expected in [(3, 1024, 1024), (4, 1024, 1024), (0, 1024, 0), (1, 0, 0)]:
             with self.subTest(rc=rc, margin=margin):
                 tasks[0]['ansible.builtin.command']['argv'] = ['/bin/sh', '-c', f'exit {rc}']
                 self.play(tasks, ct_runtime_vllm_qwen4_headroom_mib=margin, ct_runtime_vllm_gpu_memory_utilization=0.5)
-                self.assertEqual((self.root / 'argv').read_text().split(),
-                                 ['-I', '-c', 'preflight', '4', '1', '0.5', str(expected)])
+                self.assertEqual(json.loads((self.root / 'argv').read_text()),
+                                 ['-', '4', '1', '0.5', str(expected)])
 
     def test_readiness_checks_the_context_of_the_requested_model_only_when_enabled(self):
         class Handler(http.server.BaseHTTPRequestHandler):
