@@ -53,10 +53,11 @@ class Qwen4Tests(unittest.TestCase):
         tasks = yaml.safe_load((ROLE / 'tasks/serving_settings.yml').read_text())
         for key, value in [('nightly_commit', '../nightly'), ('version', '0.35.0'),
                            ('backend', 'omni'), ('torch_package', 'torch==2.0'),
-                           ('check_ready', 'false'), ('readiness_retries', 0),
+                           ('check_ready', 'false'), ('check_model_len', 'true'), ('readiness_retries', 0),
                            ('qwen4_headroom_mib', -1), ('qwen4_headroom_mib', True)]:
             with self.subTest(key=key):
                 self.play(tasks, success=False, **{'ct_runtime_vllm_' + key: value})
+        self.play(tasks, success=False, ct_runtime_vllm_check_model_len=True, ct_runtime_vllm_max_model_len='auto')
 
     def test_nightly_resolves_one_exact_version_and_restarts_only_on_change(self):
         jobs = yaml.safe_load((ROLE / 'tasks/nightly.yml').read_text())
@@ -118,10 +119,13 @@ log.write_text(json.dumps(sys.argv[1:]))
             self.assertEqual('--language-model-only' in args, tp == '4')
             if suffix == '-rtx3090-shared':
                 self.assertEqual(values['ct_runtime_vllm_qwen4_headroom_mib'], 1024)
+                self.assertTrue(values['ct_runtime_vllm_check_ready'])
+                self.assertTrue(values['ct_runtime_vllm_check_model_len'])
                 for key, value in [('--gpu-memory-utilization', '0.5'), ('--kv-cache-dtype', 'auto'),
-                                   ('--max-model-len', '32768'), ('--max-num-seqs', '1'),
+                                   ('--max-model-len', '262144'), ('--max-num-seqs', '1'),
                                    ('--max-num-batched-tokens', '2048'), ('--mamba-ssm-cache-dtype', 'bfloat16')]:
                     self.assertEqual(args[args.index(key) + 1], value, args)
+                self.assertIn('--enable-chunked-prefill', args)
                 self.assertIn('--enforce-eager', args)
                 self.assertNotIn('--trust-remote-code', args)
                 self.assertNotIn('--speculative_config', args)
@@ -168,14 +172,15 @@ log.write_text(json.dumps(sys.argv[1:]))
                 self.assertEqual((self.root / 'argv').read_text().split(),
                                  ['-I', '-c', 'preflight', '4', '1', '0.5', str(expected)])
 
-    def test_readiness_requires_health_and_the_correct_served_id(self):
+    def test_readiness_checks_the_context_of_the_requested_model_only_when_enabled(self):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 self.server.paths.append(self.path)
                 self.send_response(503 if len(self.server.paths) == 1 else 200)
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(b'{"data":[{"id":"qwen4"}]}' if self.path == '/v1/models' else b'{}')
+                body = {'data': self.server.models} if self.path == '/v1/models' else {}
+                self.wfile.write(json.dumps(body).encode())
 
             def log_message(self, *args):
                 pass
@@ -183,6 +188,7 @@ log.write_text(json.dumps(sys.argv[1:]))
         tasks = yaml.safe_load((ROLE / 'tasks/readiness.yml').read_text())
         with http.server.HTTPServer(('127.0.0.1', 0), Handler) as server:
             server.paths = []
+            server.models = [{'id': 'other', 'max_model_len': 524288}, {'id': 'qwen4'}]
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             try:
@@ -191,6 +197,14 @@ log.write_text(json.dumps(sys.argv[1:]))
                 self.play(tasks)
                 self.assertEqual(server.paths, ['/health', '/health', '/v1/models'])
                 self.play(tasks, success=False, ct_runtime_vllm_pass_served_model_name=False)
+                self.settings.update(ct_runtime_vllm_check_model_len=True, ct_runtime_vllm_max_model_len=262144)
+                self.assertIn('max_model_len=missing', self.play(tasks, success=False))
+                for length in [131072, 262144, 524288]:
+                    with self.subTest(length=length):
+                        server.models[1]['max_model_len'] = length
+                        output = self.play(tasks, success=length >= 262144)
+                        if length < 262144:
+                            self.assertIn('Expected at least 262144 tokens', output)
             finally:
                 server.shutdown()
                 thread.join()

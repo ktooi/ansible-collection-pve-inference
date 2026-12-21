@@ -8,7 +8,7 @@ Muse keep running and may occupy the GPU memory needed by Qwen4.
 
 | File | Model | Initial target | Context | Input |
 |---|---|---|---|---|
-| [Shared RTX 3090](qwen4-35b-a3b-rtx3090-shared.yml) | [RadixArk/Qwen4-35B-A3B-NVFP4](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4) | Trial with four shared RTX 3090 cards, TP 4 | 32,768 | Text |
+| [Shared RTX 3090](qwen4-35b-a3b-rtx3090-shared.yml) | [RadixArk/Qwen4-35B-A3B-NVFP4](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4) | Trial with four shared RTX 3090 cards, TP 4 | 262,144 | Text |
 | [BF16](qwen4-35b-a3b.yml) | [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) | Trial with four idle RTX 3090 24 GiB cards, TP 4 | 32,768 | Text |
 | [FP8](qwen4-35b-a3b-fp8.yml) | [Qwen/Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) | One H100, H200 or datacenter Blackwell GPU | 131,072 | Text and vision |
 
@@ -41,10 +41,15 @@ cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current
   Qwen4 service skips this check because its own allocations reduce free
   memory. Check manually before switching profiles on a running service.
   Setting the margin to zero disables this check.
-- The initial limit is one text sequence with 2,048 tokens per batch.
-  If the journal reports insufficient KV cache, try
-  `-e ct_runtime_vllm_max_model_len=16384`. Reducing context cannot fix a
-  shortage of space for the weights themselves.
+- The shared profile requests **256K (262,144 tokens)** for one sequence,
+  including the prompt, tool calls and generated output. Chunked prefill
+  processes long prompts in batches of up to 2,048 tokens.
+- The free VRAM check does not measure KV cache capacity. During startup,
+  check the journal for `Maximum concurrency for 262,144 tokens per request`.
+  At least `1.00x` is needed for a full-length sequence. If the KV cache
+  is too small, free memory on the limiting GPU before increasing
+  `ct_runtime_vllm_gpu_memory_utilization`. Keep the per-card margin in mind.
+  The profile does not automatically reduce the context length.
 
 ## Before deployment
 
@@ -63,8 +68,7 @@ cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current
   [QSA indexer](https://github.com/vllm-project/vllm/blob/d38ccb1d6155b331419cab05d31ef1028a550087/vllm/models/qwen4_exp/nvidia/qsa_indexer.py)
   requires SM89 or newer for FP8. The RTX 3090 is SM86, so both profiles
   use a BF16 indexer, eager execution, one sequence and no MTP.
-  Increase `ct_runtime_vllm_max_model_len` to `131072` only after checking
-  the available KV cache. GPU deployment and generation remain unverified.
+  GPU deployment and long-context generation remain unverified.
 - Only the two official Qwen profiles pass `--trust-remote-code` as in the
   upstream recipe. This allows Python code from the checkpoint to run as
   the service account.
@@ -104,12 +108,15 @@ and set `ct_runtime_vllm_version` to that release instead.
 
 ## Verify in the CT
 
-The playbook waits for health and checks the served ID. Initial model download
-and kernel compilation can take several minutes. Inspect the journal while
-waiting. Run a short generation after the model loads.
+The playbook waits for health and checks the served ID. The shared profile
+also requires `qwen4` to report `max_model_len` of at least 262,144 in
+`/v1/models`. This verifies the advertised limit. A full-length generation
+still needs to be tested on the target GPUs. Initial model download and kernel
+compilation can take several minutes. Run a short generation after startup.
 
 ```sh
 journalctl -u vllm-qwen4.service -n 100 --no-pager
+journalctl -u vllm-qwen4.service -b --no-pager | grep -E 'KV cache size|Maximum concurrency'
 curl -fsS http://127.0.0.1:8200/v1/models
 curl -fsS http://127.0.0.1:8200/v1/chat/completions \
   -H 'Content-Type: application/json' \

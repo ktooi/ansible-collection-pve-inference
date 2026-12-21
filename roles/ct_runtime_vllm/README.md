@@ -23,8 +23,9 @@ RTX 3090s (RadixArk NVFP4), four idle cards (BF16) and one datacenter GPU
 (FP8). The examples use a separate venv and service. For the example model
 IDs or a `qwen4` parser, the CUDA role checks model and parser registration
 and the visible GPU count before changing the service. The shared profile
-also checks free VRAM on the first TP × PP visible GPUs when the service is
-inactive. Leave the nightly commit empty for the usual pip path.
+checks free VRAM on the first TP × PP visible GPUs when the service is
+inactive. After startup it verifies that `qwen4` advertises at least 256K
+tokens of context. Leave the nightly commit empty for the usual pip path.
 
 ### Tuning example
 ```yaml
@@ -144,6 +145,7 @@ flowchart TD
 | `ct_runtime_vllm_uv_version` | uv release for the nightly installation | `0.13.9` | Three-part release number |
 | `ct_runtime_vllm_engine_ready_timeout` | Set `VLLM_ENGINE_READY_TIMEOUT_S` for slow engine starts | `0` | Seconds, zero keeps the upstream default |
 | `ct_runtime_vllm_check_ready` | Flush pending changes, check local `/health` and require the expected ID in `/v1/models` | `false` | Boolean, requires unauthenticated local API access |
+| `ct_runtime_vllm_check_model_len` | During readiness checks require the expected model to advertise at least `ct_runtime_vllm_max_model_len` in `/v1/models` | `false` | Boolean, requires a positive numeric token count when enabled |
 | `ct_runtime_vllm_readiness_retries` | Additional health check attempts | `120` | Positive integer |
 | `ct_runtime_vllm_readiness_delay` | Delay between attempts | `5` | Nonnegative seconds |
 | `ct_runtime_vllm_torch_package` | Optional pinned torch package reinstalled **after** vLLM install (for CUDA/driver alignment) | `""` | Empty or pip requirement string (e.g. `torch==2.6.0`) |

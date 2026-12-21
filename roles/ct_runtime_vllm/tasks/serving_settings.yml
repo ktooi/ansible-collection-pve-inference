@@ -10,6 +10,14 @@
       - ct_runtime_vllm_readiness_delay is integer and ct_runtime_vllm_readiness_delay >= 0
     fail_msg: Use a full lowercase vLLM commit SHA or an empty string, a boolean API check and integer timeouts and retries.
 
+- name: Validate the optional served context length check
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_vllm_check_model_len is boolean
+      - not ct_runtime_vllm_check_model_len or (ct_runtime_vllm_max_model_len | string) is match('^[1-9][0-9]*\Z')
+    fail_msg: Set ct_runtime_vllm_check_model_len to a boolean and use a positive token count when checking context length.
+  when: ct_runtime_vllm_check_ready
+
 - name: Validate Qwen4 cold start memory settings
   ansible.builtin.assert:
     that:

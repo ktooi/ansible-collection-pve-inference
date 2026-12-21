@@ -21,7 +21,8 @@ ct_runtime_vllm_gpu_memory_utilization: 0.50
 ct_runtime_vllm_qwen4_headroom_mib: 1024
 ct_runtime_vllm_dtype: bfloat16
 ct_runtime_vllm_kv_cache_dtype: auto
-ct_runtime_vllm_max_model_len: 32768
+# One 256K sequence, including generated tokens. Prefill in smaller chunks.
+ct_runtime_vllm_max_model_len: 262144
 ct_runtime_vllm_max_num_seqs: 1
 ct_runtime_vllm_max_num_batched_tokens: 2048
 ct_runtime_vllm_language_model_only: true
@@ -30,12 +31,13 @@ ct_runtime_vllm_enable_auto_tool_choice: true
 ct_runtime_vllm_tool_call_parser: qwen4
 ct_runtime_vllm_reasoning_parser: qwen4
 ct_runtime_vllm_extra_args: >-
-  --enable-prefix-caching --attention-config.indexer_kv_dtype bf16
+  --enable-chunked-prefill --enable-prefix-caching --attention-config.indexer_kv_dtype bf16
   --mamba-ssm-cache-dtype bfloat16 --disable-flashinfer-autotune
   --distributed-executor-backend mp --disable-custom-all-reduce --enforce-eager
 
 ct_runtime_vllm_engine_ready_timeout: 3600
 ct_runtime_vllm_check_ready: true
+ct_runtime_vllm_check_model_len: true
 ct_runtime_vllm_readiness_retries: 720
 ct_runtime_vllm_readiness_delay: 5
 ct_validate_check_service_name: "{{ ct_runtime_vllm_service_name }}"
