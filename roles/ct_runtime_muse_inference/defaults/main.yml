@@ -22,6 +22,8 @@ ct_runtime_muse_inference_systemd_log_to_files: false
 ct_runtime_muse_inference_model: "{{ ct_runtime_launcher_model | default('glimmer_1_5', true) }}"
 ct_runtime_muse_inference_variant: ""
 ct_runtime_muse_inference_local_model: ""
+# Require pos_embed.bin beside the local CUDA program for a vision export.
+ct_runtime_muse_inference_local_vision: false
 ct_runtime_muse_inference_artifacts: []
 ct_runtime_muse_inference_tokenizer: ""
 ct_runtime_muse_inference_hf_cache_dir: "{{ ct_runtime_muse_inference_home }}/huggingface"

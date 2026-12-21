@@ -530,6 +530,9 @@ GPU メモリの空きに注意してください。[画像入力対応の設定
 ではポート 8100 を使います。実機でのデプロイと推論は未検証です。
 CT の DNS 障害で初回の取得が進まない場合は、Glimmer 1.5 の INT4 画像対応モデルを
 [踏み台で取得・検証して SSH で転送](roles/ct_runtime_muse_inference/README.md#stage-glimmer-15-int4-vision-from-a-connected-machine)できます。
+Git LFS でクローンしたモデルを [LAN 内の HTTP サーバーから取得する手順](examples/muse-inference/README.md) と
+[Vars の例](examples/muse-inference/glimmer-vision-mirror.yml) も用意しています。
+この例では CT が 3 ファイルの SHA-256 を検証し、Hugging Face に接続せずにモデルを読み込みます。
 
 ```sh
 ansible-playbook -i inventory.ini playbooks/runtime_muse_inference.yml --limit muse-ct

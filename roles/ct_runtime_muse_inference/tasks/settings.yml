@@ -41,6 +41,8 @@
       - ct_runtime_muse_inference_model in ct_runtime_muse_inference_variants
       - ct_runtime_muse_inference_variant == '' or ct_runtime_muse_inference_variant in ct_runtime_muse_inference_variants[ct_runtime_muse_inference_model]
       - ct_runtime_muse_inference_local_model == '' or ct_runtime_muse_inference_variant == ''
+      - ct_runtime_muse_inference_local_vision is boolean
+      - not ct_runtime_muse_inference_local_vision or ct_runtime_muse_inference_local_model != ''
       - ct_runtime_muse_inference_local_model is string and (ct_runtime_muse_inference_local_model == '' or ct_runtime_muse_inference_local_model is match('^/[^\x00-\x1f\x7f]+\.pte\Z'))
       - ct_runtime_muse_inference_tokenizer is string and (ct_runtime_muse_inference_tokenizer == '' or ct_runtime_muse_inference_tokenizer is match('^/[^\x00-\x1f\x7f]+\Z'))
       - ct_runtime_muse_inference_local_model != '' or ct_runtime_muse_inference_artifacts == []

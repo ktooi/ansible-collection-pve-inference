@@ -1,0 +1,23 @@
+---
+# Use with the trusted JSON vars from verify-glimmer-vision.py.
+# Set this to the CT-reachable directory containing the three real files.
+muse_mirror_url: http://192.0.2.10:8080
+muse_mirror_dir: "/srv/models/glimmer_1_5/{{ muse_mirror_revision }}/cuda-int4-text-vision"
+
+ct_runtime_muse_inference_model: glimmer_1_5
+ct_runtime_muse_inference_variant: ""
+ct_runtime_muse_inference_local_model: "{{ muse_mirror_dir }}/model.pte"
+ct_runtime_muse_inference_local_vision: true
+# Match the Glimmer 1.5 CUDA catalog profile in Muse 0.1.0rc7.
+ct_runtime_muse_inference_dflash: true
+ct_runtime_muse_inference_dflash_n_draft: 15
+ct_runtime_muse_inference_artifacts:
+  - url: "{{ muse_mirror_url }}/model.pte"
+    dest: "{{ ct_runtime_muse_inference_local_model }}"
+    checksum: "sha256:{{ muse_mirror_sha256['model.pte'] }}"
+  - url: "{{ muse_mirror_url }}/aoti_cuda_blob.ptd"
+    dest: "{{ muse_mirror_dir }}/aoti_cuda_blob.ptd"
+    checksum: "sha256:{{ muse_mirror_sha256['aoti_cuda_blob.ptd'] }}"
+  - url: "{{ muse_mirror_url }}/pos_embed.bin"
+    dest: "{{ muse_mirror_dir }}/pos_embed.bin"
+    checksum: "sha256:{{ muse_mirror_sha256['pos_embed.bin'] }}"

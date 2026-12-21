@@ -163,7 +163,8 @@ For a persistent refusal, check the configured proxy and outbound TCP 443
 from the CT to the Hub. The error alone cannot identify which system refused
 the connection. A successful metadata request still requires HTTPS access to
 the file redirect destinations for downloads. If CT access remains blocked,
-use the SSH staging procedure below.
+use a [local mirror](#download-glimmer-15-int4-vision-from-a-local-mirror)
+or the SSH staging procedure below.
 
 ### Stage Glimmer 1.5 INT4 vision from a connected machine
 
@@ -225,8 +226,11 @@ redirect destinations. Check CT and backing-pool space before retrying.
 
 **Local CUDA export.** Set an absolute `.pte` path, keep its matching
 `aoti_cuda_blob.ptd` beside it and supply `pos_embed.bin` for a vision export.
-The program and CUDA data must both be nonempty and readable by the service
-account. Leave `variant` empty. The role skips Hub selection in this mode.
+Set `ct_runtime_muse_inference_local_vision: true` to require the vision file.
+The service account checks that all required files are readable, nonempty
+regular files and rejects unexpanded Git LFS pointers. This checks the files
+on disk. Verify image inputs separately. Leave `variant` empty.
+The role skips Hub selection in this mode.
 
 ```yaml
 ct_runtime_muse_inference_model: glimmer_1_5
@@ -240,6 +244,16 @@ Use one revision-pinned URL, absolute destination and trusted SHA256 per file.
 Externally replacing unmanaged files at the same paths requires a service restart.
 Enable DFlash only for a compatible export. ROCm `.ptn`, Metal, vLLM LoRA,
 tensor parallelism and vLLM-specific flags are outside this CUDA wheel workflow.
+
+### Download Glimmer 1.5 INT4 vision from a local mirror
+
+Use the [Git LFS checkout and HTTP mirror instructions](../../examples/muse-inference/README.md)
+and [mirror host variables](../../examples/muse-inference/glimmer-vision-mirror.yml).
+The CT fetches only three files from the mirror, verifies their SHA-256
+digests and runs Muse with a local model path. The example preserves the
+Glimmer 1.5 CUDA DFlash profile. It requires SM80+ and a vision-capable
+program. The role passes the resolver override to managed file downloads.
+No Hub token or catalog selection is required. APT and pip still need sources.
 
 ## Configuration
 
@@ -261,6 +275,7 @@ take precedence. No shell command or generic launcher argument string is evaluat
 | `model` | `glimmer_1_5` | Catalog name or local tokenizer profile, also accepts `glimmer_1_0` |
 | `variant` | empty | Automatic catalog selection or explicit CUDA variant |
 | `local_model`, `tokenizer` | empty | Local program and optional absolute tokenizer directory. Bundled tokenizer follows the profile. |
+| `local_vision` | `false` | Require a readable, nonempty `pos_embed.bin` beside the local CUDA export. Requires `local_model`. |
 | `artifacts` | `[]` | Managed files for a local export |
 | `served_model_name` | profile ID | API ID, normally `glimmer_1_5` or `muse-glimmer-30B` |
 | `bind_host`, `port` | `127.0.0.1`, `8000` | Listener. Restrict access with a firewall or authenticating proxy before exposing it. |

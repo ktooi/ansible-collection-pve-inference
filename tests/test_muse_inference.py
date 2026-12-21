@@ -1,11 +1,15 @@
 """Exercise Muse role logic locally. No CT, GPU, Hub or systemd is required."""
 
 import ctypes
+import functools
+import grp
+import hashlib
 import http.server
 import runpy
 import json
 import os
 from pathlib import Path
+import pwd
 import shutil
 import subprocess
 import sys
@@ -120,6 +124,7 @@ selection.write_text(json.dumps(sys.argv[1:]))
         env = os.environ.copy()
         env.pop('HF_HUB_DISABLE_XET', None)
         env.pop('RES_OPTIONS', None)
+        env['NO_PROXY'] = env['no_proxy'] = '127.0.0.1,localhost'
         result = subprocess.run(
             ['ansible-playbook', '-i', 'localhost,', '-c', 'local', str(play)]
             + (['--check'] if check else []), capture_output=True, text=True, timeout=60,
@@ -140,6 +145,7 @@ selection.write_text(json.dumps(sys.argv[1:]))
                        dict(pip_wheelhouse='https://invalid.example/wheels'),
                        dict(pip_wheelhouse='/opt/wheels/../untrusted'),
                        dict(dflash='false'), dict(variant='metal-int4-text'),
+                       dict(local_vision=True), dict(local_vision='false'),
                        dict(local_model='/tmp/a.pte', variant='cuda-int4-text'),
                        dict(service_name='../other.service'), dict(environment={'HF_TOKEN': 'bad'}),
                        dict(local_model='/tmp/a.pte', artifacts=[{'checksum': 'bad'}])]:
@@ -338,6 +344,84 @@ tar --no-overwrite-dir -C "$CT" -xf -
         self.assertEqual(config['prefix_cache_entries'], 0)
         self.assertIn('StandardOutput=append:', self.unit.read_text())
         self.assertFalse(self.selection.exists())
+
+    def test_local_vision_needs_real_companions_and_never_pulls(self):
+        model = self.root / 'model.pte'
+        model.write_bytes(b'fixture')
+        (self.root / 'aoti_cuda_blob.ptd').write_bytes(b'fixture')
+        pos = self.root / 'pos_embed.bin'
+        for value, message in [(None, 'Missing local'), (b'', 'Empty local'),
+                               (b'version https://git-lfs.github.com/spec/v1\n', 'Git LFS pointer')]:
+            if value is not None:
+                pos.write_bytes(value)
+            output = self.play('settings', 'models', local_model=str(model), local_vision=True, success=False)
+            self.assertIn(message, output)
+            self.assertIn('pos_embed.bin', output)
+        self.assertFalse(self.pull_log.exists())
+
+    def test_vision_mirror_example_uses_git_pins_and_skips_the_hub(self):
+        examples = ROOT / 'examples/muse-inference'
+        verify = runpy.run_path(str(examples / 'verify-glimmer-vision.py'))['verify']
+        checkout = self.root / 'clone'
+        web = checkout / 'cuda-int4-text-vision'
+        web.mkdir(parents=True)
+        files = {name: b'fixture ' + name.encode() for name in ('model.pte', 'aoti_cuda_blob.ptd', 'pos_embed.bin')}
+        for name, data in files.items():
+            (web / name).write_text('version https://git-lfs.github.com/spec/v1\n'
+                                    f'oid sha256:{hashlib.sha256(data).hexdigest()}\nsize {len(data)}\n')
+        for args in [['init', '-q'], ['add', '.'], ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.org',
+                                                    'commit', '-qm', 'fixture']]:
+            subprocess.run(['git', *args], cwd=checkout, check=True, env=dict(os.environ, GIT_CONFIG_GLOBAL='/dev/null'))
+        with self.assertRaisesRegex(SystemExit, 'git lfs pull'):
+            verify(checkout)
+        for name, data in files.items():
+            (web / name).write_bytes(data)
+        pins = verify(checkout)
+        (web / 'model.pte').write_bytes(b'x' * len(files['model.pte']))
+        with self.assertRaisesRegex(SystemExit, 'SHA-256'):
+            verify(checkout)
+        (web / 'model.pte').write_bytes(files['model.pte'])
+        requests = []
+
+        class Handler(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                requests.append(self.path)
+                super().do_GET()
+
+        target = self.root / 'export'
+        user = pwd.getpwuid(os.getuid()) if os.getuid() else pwd.getpwnam('nobody')
+        self.values.update(yaml.safe_load((examples / 'glimmer-vision-mirror.yml').read_text()))
+        self.values.update(pins, muse_mirror_dir=str(target), ct_runtime_muse_inference_user=user.pw_name,
+                           ct_runtime_muse_inference_resolver_options='single-request-reopen',
+                           ct_runtime_muse_inference_group=grp.getgrgid(user.pw_gid).gr_name)
+        handler = functools.partial(Handler, directory=str(web))
+        with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
+            self.values['muse_mirror_url'] = f'http://127.0.0.1:{server.server_port}'
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                self.assertIn('changed=0', self.play('main', check=True))
+                self.assertFalse(requests)
+                parts = ('settings', 'models', 'service')
+                first = self.play(*parts)
+                self.assertEqual(first.count('RESTART MUSE'), 1)
+                self.assertIn('changed=0', self.play(*parts))
+                self.assertEqual(sorted(requests), sorted('/' + name for name in files))
+                config = tomllib.loads((self.config / 'muse.toml').read_text())
+                self.assertEqual(config['model'], str(target / 'model.pte'))
+                self.assertTrue(config['backends']['cuda']['dflash'])
+                self.assertEqual(config['backends']['cuda']['dflash_n_draft'], 15)
+                (target / 'model.pte').write_bytes(b'previous')
+                (web / 'model.pte').write_bytes(b'bad mirror')
+                self.assertNotIn('RESTART MUSE', self.play(*parts, success=False))
+                self.assertEqual((target / 'model.pte').read_bytes(), b'previous')
+                self.assertFalse(self.pull_log.exists())
+            finally:
+                server.shutdown()
+                thread.join()
 
     def prepare_pip_fixture(self):
         # Exercise the actual Ansible pip module without contacting a package index.
