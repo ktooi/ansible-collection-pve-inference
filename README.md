@@ -566,6 +566,8 @@ and local CUDA exports, checks the worker and model ID, and optionally tests
 chat generation. It uses its own venv and systemd unit. The default listener
 is 127.0.0.1 on port 8000. See the [vision example](examples/muse-inference/glimmer-vision.yml)
 for a separate port and a GPU selection. Live deployment validation is pending.
+If CT DNS blocks the initial pull, you can [stage the verified Glimmer 1.5 INT4
+vision export over SSH](roles/ct_runtime_muse_inference/README.md#stage-glimmer-15-int4-vision-from-a-connected-machine).
 
 ## stable-diffusion.cpp: native image API backend
 

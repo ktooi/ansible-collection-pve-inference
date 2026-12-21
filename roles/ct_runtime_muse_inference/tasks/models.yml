@@ -10,7 +10,8 @@
          + (['--variant', ct_runtime_muse_inference_variant] if ct_runtime_muse_inference_variant else []) }}
     muse_pull_env: >-
       {{ ct_runtime_muse_inference_env | combine({'HF_TOKEN': ct_runtime_muse_inference_hf_token} if ct_runtime_muse_inference_hf_token else {}) }}
-    # Only retry the Xet response decoding failure, and honor explicit transport settings.
+    muse_dns_error: '(?i)temporary failure in name resolution'
+    # Only switch transports for Xet response decoding errors.
     muse_retry_without_xet: >-
       {{ 'HF_HUB_DISABLE_XET' not in ct_runtime_muse_inference_env
          and ct_runtime_muse_inference_pull.rc | default(0) != 0
@@ -27,6 +28,10 @@
       environment: "{{ muse_pull_env }}"
       register: ct_runtime_muse_inference_pull
       failed_when: ct_runtime_muse_inference_pull.rc | default(1) != 0 and not muse_retry_without_xet
+      retries: "{{ ct_runtime_muse_inference_pull_dns_retries }}"
+      until: >-
+        ct_runtime_muse_inference_pull is succeeded or
+        ct_runtime_muse_inference_pull.stderr | default('') is not search(muse_dns_error)
       changed_when: >-
         ct_runtime_muse_inference_pull.rc | default(1) == 0 and
         'Using downloaded model:' not in ct_runtime_muse_inference_pull.stdout
@@ -39,6 +44,10 @@
       environment: "{{ muse_pull_env | combine({'HF_HUB_DISABLE_XET': '1'}) }}"
       when: muse_retry_without_xet
       register: ct_runtime_muse_inference_http_pull
+      retries: "{{ ct_runtime_muse_inference_pull_dns_retries }}"
+      until: >-
+        ct_runtime_muse_inference_http_pull is succeeded or
+        ct_runtime_muse_inference_http_pull.stderr | default('') is not search(muse_dns_error)
       changed_when: >-
         ct_runtime_muse_inference_http_pull.rc | default(1) == 0 and
         'Using downloaded model:' not in ct_runtime_muse_inference_http_pull.stdout

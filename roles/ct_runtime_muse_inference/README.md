@@ -127,6 +127,54 @@ The corresponding `cuda-nvfp4-*` exports require SM120. Automatic selection
 uses INT4 on SM80–119 and NVFP4 on SM120. Choose INT4 explicitly on SM121+.
 See [the catalog subset](vars/main.yml) for Glimmer 1.0 CUDA variants.
 
+### Temporary DNS failures during pull
+
+If an incomplete snapshot error includes `Temporary failure in name resolution`,
+keep the cache. The role retries the same command twice on that error, including
+after an Xet fallback. A persistent DNS failure stops deployment. Longer HTTP
+timeouts cannot repair DNS. Test resolution from the CT as the Muse user with
+the same resolver settings as the pull.
+
+```sh
+cat /etc/resolv.conf
+sudo -u muse-inference getent ahosts huggingface.co
+sudo -u muse-inference env RES_OPTIONS=single-request-reopen getent ahosts huggingface.co
+sudo -u muse-inference curl -sSI --max-time 15 https://huggingface.co/ -o /dev/null -w '%{http_code}\n'
+```
+
+If only the second lookup reliably works, use the `RES_OPTIONS` example above.
+If both fail, check the CT's configured DNS servers, routing and DNS firewall
+rules. Also check any proxy and HTTPS access to Hub redirect destinations.
+Once connectivity returns, rerun the playbook to finish and verify the export.
+
+### Stage Glimmer 1.5 INT4 vision from a connected machine
+
+For an initial deployment blocked at `pull`, use the
+[staging script](../../examples/muse-inference/stage-glimmer-vision.sh) on a
+trusted Linux x86-64 machine with Python 3.11+, glibc 2.34+, Hub access and
+SSH access to the CT. Use the default role paths and account, GNU tar on
+both machines and a CT login that can run `sudo -n -u muse-inference tar`.
+Check space for the full export on both sides **in addition** to any partial
+downloads. Keep the service stopped and avoid concurrent pulls during transfer.
+
+```sh
+python3 -m venv ~/.venvs/muse-stage
+~/.venvs/muse-stage/bin/python -m pip install 'muse-inference==0.1.0rc7'
+PATH="$HOME/.venvs/muse-stage/bin:$PATH" bash examples/muse-inference/stage-glimmer-vision.sh root@muse-ct
+```
+
+The script uses a dedicated cache under `~/.cache/muse-glimmer-vision-stage`
+and the wheel's catalog revision (`main` on first pull). It streams the
+verified model cache, relative links, branch reference and Muse verification
+records over SSH. It excludes credentials, partial downloads and the source
+machine's model selection. It can replace matching cache files on the CT.
+If SSH fails, rerun the script before deploying.
+
+Rerun the original playbook with `ct_runtime_muse_inference_variant: cuda-int4-text-vision`.
+Muse rechecks all three files and writes the CT's selection. To require offline
+verification, add `HF_HUB_OFFLINE: "1"` to the role environment. Remove it
+before fetching another export from the Hub. APT and pip still need sources.
+
 ### Xet response decoding failures
 
 When a catalog pull reports `CAS Client Error` with `error decoding response body`,
@@ -189,6 +237,7 @@ take precedence. No shell command or generic launcher argument string is evaluat
 | `pip_resume_retries` | `5` | Attempts to resume or restart a partial download on supported pip versions |
 | `pip_install_retries` | `1` | Additional Ansible attempts after transfer errors. Set to zero to disable task retries. |
 | `pip_wheelhouse` | empty | Absolute directory of trusted wheels on the CT. Empty uses the configured pip index. |
+| `pull_dns_retries` | `2` | Additional attempts per pull transport after temporary DNS failures. Zero disables these retries. |
 | `model` | `glimmer_1_5` | Catalog name or local tokenizer profile, also accepts `glimmer_1_0` |
 | `variant` | empty | Automatic catalog selection or explicit CUDA variant |
 | `local_model`, `tokenizer` | empty | Local program and optional absolute tokenizer directory. Bundled tokenizer follows the profile. |

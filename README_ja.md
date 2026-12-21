@@ -528,6 +528,8 @@ STT 用と画像生成用の CT で同じホスト GPU を共有する構成は�
 既定の待受先は `127.0.0.1:8000` です。vLLM と同居する場合はポートの競合と
 GPU メモリの空きに注意してください。[画像入力対応の設定例](examples/muse-inference/glimmer-vision.yml)
 ではポート 8100 を使います。実機でのデプロイと推論は未検証です。
+CT の DNS 障害で初回の取得が進まない場合は、Glimmer 1.5 の INT4 画像対応モデルを
+[踏み台で取得・検証して SSH で転送](roles/ct_runtime_muse_inference/README.md#stage-glimmer-15-int4-vision-from-a-connected-machine)できます。
 
 ```sh
 ansible-playbook -i inventory.ini playbooks/runtime_muse_inference.yml --limit muse-ct

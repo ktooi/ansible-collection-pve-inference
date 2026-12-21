@@ -20,6 +20,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 ROLE = 'ct_runtime_muse_inference'
+DNS_ERROR = ('The cached snapshot is incomplete: 2 file(s) are missing. '
+             'The Hub could not be reached (ConnectError: [Errno -3] Temporary failure in name resolution).')
 
 
 class MuseTests(unittest.TestCase):
@@ -53,7 +55,11 @@ with (root / 'pulls.jsonl').open('a') as log:
     print(json.dumps([sys.argv[1:], transport, os.getenv('RES_OPTIONS'), bool(os.getenv('HF_TOKEN'))]), file=log)
 errors = root / 'pull-errors.json'
 if errors.exists():
-    error = json.loads(errors.read_text()).get('http' if transport == '1' else 'xet')
+    plan = json.loads(errors.read_text())
+    error = plan.get('http' if transport == '1' else 'xet')
+    if isinstance(error, list) and error:
+        error = error.pop(0)
+        errors.write_text(json.dumps(plan))
     if error:
         sys.exit(error)
 selection = Path(os.environ['XDG_DATA_HOME']) / 'muse-inference/default-model'
@@ -122,7 +128,7 @@ selection.write_text(json.dumps(sys.argv[1:]))
         self.assertIn('changed=0', self.play('main', check=True))
         for values in [dict(port=65536), dict(concurrency=65), dict(version='latest'),
                        dict(pip_timeout=0), dict(pip_retries=-1), dict(pip_resume_retries=True),
-                       dict(pip_install_retries=-1),
+                       dict(pip_install_retries=-1), dict(pull_dns_retries=-1),
                        dict(pip_wheelhouse='https://invalid.example/wheels'),
                        dict(pip_wheelhouse='/opt/wheels/../untrusted'),
                        dict(dflash='false'), dict(variant='metal-int4-text'),
@@ -180,6 +186,40 @@ selection.write_text(json.dumps(sys.argv[1:]))
         self.assertNotIn('RESTART MUSE', second)
         self.assertEqual(len(self.pull_log.read_text().splitlines()), 3)
 
+    def test_dns_retry_preserves_http_environment_and_cached_selection(self):
+        options = dict(variant='cuda-int4-text-vision', hf_token='private-fixture',
+                       environment={'HF_HUB_DISABLE_XET': '1', 'RES_OPTIONS': 'single-request-reopen'})
+        self.play('settings', 'models', **options)
+        self.pull_log.write_text('')
+        self.pull_errors.write_text(json.dumps({'http': [DNS_ERROR]}))
+        result = self.play('settings', 'models', **options)
+        argv = ['pull', 'glimmer_1_5', '--variant', 'cuda-int4-text-vision']
+        self.assertEqual([json.loads(line) for line in self.pull_log.read_text().splitlines()],
+                         [[argv, '1', 'single-request-reopen', True]] * 2)
+        self.assertNotIn('private-fixture', result)
+        self.assertIn('changed=0', result)
+        self.assertNotIn('RESTART MUSE', result)
+
+    def test_dns_retry_stays_on_https_after_xet_fallback(self):
+        self.pull_errors.write_text(json.dumps({
+            'xet': 'CAS Client Error: error decoding response body', 'http': [DNS_ERROR],
+        }))
+        result = self.play('settings', 'models')
+        self.assertEqual([json.loads(line)[1] for line in self.pull_log.read_text().splitlines()],
+                         [None, '1', '1'])
+        self.assertEqual(result.count('RESTART MUSE'), 1, result)
+
+    def test_persistent_dns_failure_exhausts_only_configured_retries(self):
+        self.pull_errors.write_text(json.dumps({'xet': DNS_ERROR}))
+        for retries in [0, 1]:
+            with self.subTest(retries=retries):
+                self.pull_log.write_text('')
+                result = self.play('settings', 'models', success=False, pull_dns_retries=retries)
+                self.assertEqual(len(self.pull_log.read_text().splitlines()), 1 + retries)
+                self.assertIn('Temporary failure in name resolution', result)
+                self.assertFalse(self.selection.exists())
+                self.assertNotIn('RESTART MUSE', result)
+
     def test_pull_never_retries_auth_integrity_or_explicit_xet_failures(self):
         for error, environment in [
                 ('401 Unauthorized', {}), ('Downloaded model.pte does not match the Hub SHA-256', {}),
@@ -203,6 +243,39 @@ selection.write_text(json.dumps(sys.argv[1:]))
         self.assertEqual(len(self.pull_log.read_text().splitlines()), 2)
         self.assertNotIn('RESTART MUSE', result)
         self.assertFalse(self.selection.exists())
+
+    def test_staging_stream_preserves_links_without_credentials_or_selection(self):
+        # Simulate the two endpoints and exercise the actual tar stream.
+        self.binary.write_text("""#!/bin/sh
+set -eu
+test "$*" = 'pull glimmer_1_5 --variant cuda-int4-text-vision'
+repo="$HF_HUB_CACHE/models--meta-models--Muse-Glimmer-1.5-30B-ExecuTorch"
+data="$XDG_DATA_HOME/muse-inference"
+mkdir -p "$repo/blobs" "$repo/snapshots/rev/cuda-int4-text-vision" "$repo/refs" "$data/verified-exports"
+echo rev > "$repo/refs/main"
+echo model > "$repo/blobs/data"
+ln -s ../../../blobs/data "$repo/snapshots/rev/cuda-int4-text-vision/model.pte"
+touch "$data/verified-exports/receipt.json" "$repo/blobs/partial.incomplete" "$HF_HOME/token" "$data/default-model"
+""")
+        ssh = self.binary.parent / 'ssh'
+        ssh.write_text("""#!/bin/sh
+set -eu
+test "$1 $2 $3" = '-T -- root@fixture'
+test "$4" = 'sudo -n -u muse-inference tar --no-overwrite-dir -C /var/lib/muse-inference -xf -'
+tar --no-overwrite-dir -C "$CT" -xf -
+""")
+        ssh.chmod(0o755)
+        ct = self.root / 'ct'
+        ct.mkdir()
+        script = ROOT / 'examples/muse-inference/stage-glimmer-vision.sh'
+        subprocess.run(['bash', str(script), 'root@fixture'], check=True, timeout=10,
+                       env=dict(os.environ, HOME=str(self.home), CT=str(ct),
+                                PATH=str(ssh.parent) + os.pathsep + os.environ['PATH']))
+        model, = ct.rglob('model.pte')
+        self.assertTrue(model.is_symlink())
+        self.assertEqual(model.read_text(), 'model\n')
+        self.assertEqual({f.name for f in ct.rglob('*') if f.is_file()},
+                         {'main', 'model.pte', 'data', 'receipt.json'})
 
     def test_local_export_needs_cuda_data_and_uses_glimmer_1_0_profile(self):
         model = self.root / 'text "local".pte'
