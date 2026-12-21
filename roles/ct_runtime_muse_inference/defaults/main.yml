@@ -1,0 +1,67 @@
+---
+# Separate from both the vLLM environment and its writable model cache.
+ct_runtime_muse_inference_user: muse-inference
+ct_runtime_muse_inference_group: muse-inference
+ct_runtime_muse_inference_supplementary_groups: []
+ct_runtime_muse_inference_home: /var/lib/muse-inference
+ct_runtime_muse_inference_venv: /opt/muse-inference/venv
+ct_runtime_muse_inference_version: "0.1.0rc7"
+ct_runtime_muse_inference_pip_timeout: 120
+ct_runtime_muse_inference_pip_retries: 8
+ct_runtime_muse_inference_pip_resume_retries: 5
+ct_runtime_muse_inference_pip_install_retries: 1
+# Absolute directory of trusted wheels on the CT. Empty uses the configured index.
+ct_runtime_muse_inference_pip_wheelhouse: ""
+ct_runtime_muse_inference_service_name: muse-inference.service
+ct_runtime_muse_inference_config_dir: /etc/muse-inference
+ct_runtime_muse_inference_systemd_restart: on-failure
+ct_runtime_muse_inference_systemd_restart_sec: 5
+ct_runtime_muse_inference_systemd_log_to_files: false
+
+# A local CUDA export replaces the catalog pull. Model selects the tokenizer profile.
+ct_runtime_muse_inference_model: "{{ ct_runtime_launcher_model | default('glimmer_1_5', true) }}"
+ct_runtime_muse_inference_variant: ""
+ct_runtime_muse_inference_local_model: ""
+# Require pos_embed.bin beside the local CUDA program for a vision export.
+ct_runtime_muse_inference_local_vision: false
+ct_runtime_muse_inference_artifacts: []
+ct_runtime_muse_inference_tokenizer: ""
+ct_runtime_muse_inference_hf_cache_dir: "{{ ct_runtime_muse_inference_home }}/huggingface"
+ct_runtime_muse_inference_hf_token: ""
+# Keep existing inventory overrides, including zero, for the shared retry limit.
+ct_runtime_muse_inference_pull_network_retries: "{{ ct_runtime_muse_inference_pull_dns_retries | default(2) }}"
+# Optional glibc RES_OPTIONS for pip, the service user and the systemd service.
+ct_runtime_muse_inference_resolver_options: ""
+ct_runtime_muse_inference_environment: {}
+ct_runtime_muse_inference_require_nvidia_smi: true
+
+ct_runtime_muse_inference_bind_host: "{{ ct_runtime_launcher_bind_host | default('127.0.0.1') }}"
+ct_runtime_muse_inference_port: "{{ ct_runtime_launcher_port | default(8000) }}"
+ct_runtime_muse_inference_served_model_name: "{{ ct_runtime_launcher_served_model_name | default('', true) or ('muse-glimmer-30B' if ct_runtime_muse_inference_model == 'glimmer_1_0' else ct_runtime_muse_inference_model) }}"
+ct_runtime_muse_inference_context_length: "{{ ct_runtime_launcher_context_length | default(8192) }}"
+ct_runtime_muse_inference_concurrency: "{{ ct_runtime_launcher_max_num_seqs | default(4) }}"
+# Only for clients that resend the full conversation on every turn.
+ct_runtime_muse_inference_evict_idle_sessions: false
+ct_runtime_muse_inference_default_max_tokens: 0
+ct_runtime_muse_inference_prefix_cache_entries: 8
+ct_runtime_muse_inference_prefix_checkpoint_prompt_end: every
+ct_runtime_muse_inference_helion_kernels: true
+# null preserves catalog settings and the wheel's defaults for local .pte files.
+ct_runtime_muse_inference_dflash: null
+ct_runtime_muse_inference_dflash_n_draft: null
+ct_runtime_muse_inference_kv_storage: ""
+
+# Recover a failed worker even when the HTTP server is still running.
+ct_runtime_muse_inference_watchdog_enabled: true
+ct_runtime_muse_inference_watchdog_interval: 30
+ct_runtime_muse_inference_watchdog_timeout: 5
+ct_runtime_muse_inference_watchdog_failure_threshold: 3
+ct_runtime_muse_inference_watchdog_startup_grace_period: 300
+
+ct_runtime_muse_inference_check_ready: true
+ct_runtime_muse_inference_readiness_retries: 60
+ct_runtime_muse_inference_readiness_delay: 5
+ct_runtime_muse_inference_readiness_timeout: 5
+ct_runtime_muse_inference_check_inference: false
+ct_runtime_muse_inference_inference_timeout: 120
+ct_runtime_muse_inference_inference_capacity_retries: 3

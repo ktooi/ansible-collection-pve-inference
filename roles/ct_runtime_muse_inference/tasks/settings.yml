@@ -1,0 +1,115 @@
+---
+- name: Check Muse platform, package and account
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['architecture'] == 'x86_64'
+      - ansible_facts['distribution_major_version'] | string in ct_runtime_muse_inference_guests.get(ansible_facts['distribution'], [])
+      - ct_runtime_muse_inference_version is string and ct_runtime_muse_inference_version is match('^[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?\Z')
+      - ct_runtime_muse_inference_user is match('^[a-z_][a-z0-9_-]*\Z') and ct_runtime_muse_inference_user != 'root'
+      - ct_runtime_muse_inference_group is match('^[a-z_][a-z0-9_-]*\Z') and ct_runtime_muse_inference_group != 'root'
+      - ct_runtime_muse_inference_supplementary_groups is sequence and ct_runtime_muse_inference_supplementary_groups is not string and ct_runtime_muse_inference_supplementary_groups is not mapping
+      - ct_runtime_muse_inference_service_name is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.service\Z')
+      - ct_runtime_muse_inference_systemd_restart in ['no', 'always', 'on-failure']
+      - ct_runtime_muse_inference_systemd_restart_sec is integer and ct_runtime_muse_inference_systemd_restart_sec > 0
+      - ct_runtime_muse_inference_systemd_log_to_files is boolean
+      - ct_runtime_muse_inference_require_nvidia_smi is boolean
+      - ct_runtime_muse_inference_environment is mapping
+    fail_msg: Use a Debian 12/13 or Ubuntu 24 x86_64 CT with a dedicated non-root service account and a pinned Muse wheel.
+
+- name: Check Muse worker health monitoring settings
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_muse_inference_watchdog_enabled is boolean
+      - ct_runtime_muse_inference_watchdog_interval is integer and ct_runtime_muse_inference_watchdog_interval > 0
+      - ct_runtime_muse_inference_watchdog_timeout is integer and ct_runtime_muse_inference_watchdog_timeout > 0
+      - ct_runtime_muse_inference_watchdog_failure_threshold is integer and ct_runtime_muse_inference_watchdog_failure_threshold > 0
+      - ct_runtime_muse_inference_watchdog_startup_grace_period is integer and ct_runtime_muse_inference_watchdog_startup_grace_period >= 0
+    fail_msg: Set positive integer watchdog intervals, timeouts and failure counts, and a nonnegative startup grace period in seconds.
+
+- name: Check Muse package and model download limits
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_muse_inference_pip_timeout is integer and ct_runtime_muse_inference_pip_timeout > 0
+      - ct_runtime_muse_inference_pip_retries is integer and ct_runtime_muse_inference_pip_retries >= 0
+      - ct_runtime_muse_inference_pip_resume_retries is integer and ct_runtime_muse_inference_pip_resume_retries >= 0
+      - ct_runtime_muse_inference_pip_install_retries is integer and ct_runtime_muse_inference_pip_install_retries >= 0
+      - ct_runtime_muse_inference_pull_network_retries is integer and ct_runtime_muse_inference_pull_network_retries >= 0
+    fail_msg: Set a positive integer pip timeout in seconds and nonnegative integer retry counts.
+
+- name: Require absolute paths without traversal or systemd specifiers
+  ansible.builtin.assert:
+    that:
+      - item is string and item is match('^/([a-zA-Z0-9_-][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\Z')
+  loop: >-
+    {{ [ct_runtime_muse_inference_home, ct_runtime_muse_inference_hf_cache_dir,
+        ct_runtime_muse_inference_venv, ct_runtime_muse_inference_config_dir]
+       + ([ct_runtime_muse_inference_pip_wheelhouse] if ct_runtime_muse_inference_pip_wheelhouse != '' else []) }}
+
+- name: Check Muse checkpoint, listener and serving limits
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_muse_inference_model in ct_runtime_muse_inference_variants
+      - ct_runtime_muse_inference_variant == '' or ct_runtime_muse_inference_variant in ct_runtime_muse_inference_variants[ct_runtime_muse_inference_model]
+      - ct_runtime_muse_inference_local_model == '' or ct_runtime_muse_inference_variant == ''
+      - ct_runtime_muse_inference_local_vision is boolean
+      - not ct_runtime_muse_inference_local_vision or ct_runtime_muse_inference_local_model != ''
+      - ct_runtime_muse_inference_local_model is string and (ct_runtime_muse_inference_local_model == '' or ct_runtime_muse_inference_local_model is match('^/[^\x00-\x1f\x7f]+\.pte\Z'))
+      - ct_runtime_muse_inference_tokenizer is string and (ct_runtime_muse_inference_tokenizer == '' or ct_runtime_muse_inference_tokenizer is match('^/[^\x00-\x1f\x7f]+\Z'))
+      - ct_runtime_muse_inference_local_model != '' or ct_runtime_muse_inference_artifacts == []
+      - ct_runtime_muse_inference_hf_token is string
+      - ct_runtime_muse_inference_served_model_name is string and ct_runtime_muse_inference_served_model_name is match('^[a-zA-Z0-9][a-zA-Z0-9_./-]*\Z')
+      - ct_runtime_muse_inference_bind_host is string and ct_runtime_muse_inference_bind_host is match('^[a-zA-Z0-9_.:-]+\Z')
+      - ct_runtime_muse_inference_port | string is match('^[0-9]+\Z') and 1 <= ct_runtime_muse_inference_port | int <= 65535
+      - ct_runtime_muse_inference_context_length is integer and ct_runtime_muse_inference_context_length > 1
+      - ct_runtime_muse_inference_concurrency is integer and 1 <= ct_runtime_muse_inference_concurrency <= 64
+      - ct_runtime_muse_inference_evict_idle_sessions is boolean
+      - ct_runtime_muse_inference_default_max_tokens is integer and ct_runtime_muse_inference_default_max_tokens >= 0
+      - ct_runtime_muse_inference_prefix_cache_entries is integer and ct_runtime_muse_inference_prefix_cache_entries >= 0
+      - ct_runtime_muse_inference_prefix_checkpoint_prompt_end in ['initial', 'every']
+      - ct_runtime_muse_inference_dflash is none or ct_runtime_muse_inference_dflash is boolean
+      - ct_runtime_muse_inference_dflash_n_draft is none or (ct_runtime_muse_inference_dflash_n_draft is integer and 0 <= ct_runtime_muse_inference_dflash_n_draft <= 15)
+      - ct_runtime_muse_inference_helion_kernels is boolean
+      - ct_runtime_muse_inference_kv_storage in ['', 'fp32', 'q4_gs32_zpf16', 'q4_1']
+      - ct_runtime_muse_inference_check_ready is boolean
+      - ct_runtime_muse_inference_check_inference is boolean
+      - not ct_runtime_muse_inference_check_inference or ct_runtime_muse_inference_check_ready
+      - ct_runtime_muse_inference_inference_timeout is integer and ct_runtime_muse_inference_inference_timeout > 0
+      - ct_runtime_muse_inference_inference_capacity_retries is integer and ct_runtime_muse_inference_inference_capacity_retries >= 0
+      - ct_runtime_muse_inference_readiness_retries is integer and ct_runtime_muse_inference_readiness_retries > 0
+      - ct_runtime_muse_inference_readiness_delay is integer and ct_runtime_muse_inference_readiness_delay >= 0
+      - ct_runtime_muse_inference_readiness_timeout is integer and ct_runtime_muse_inference_readiness_timeout > 0
+    fail_msg: Select a Glimmer CUDA catalog variant or an absolute local .pte path and valid Muse server settings.
+
+- name: Validate pinned local artifacts before installation
+  ansible.builtin.assert:
+    that:
+      - (ct_runtime_muse_inference_artifacts | ktooi.pve_inference.model_artifacts_validate | length) == ct_runtime_muse_inference_artifacts | length
+  no_log: true
+
+- name: Check Muse glibc resolver options
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_muse_inference_resolver_options is string
+      - ct_runtime_muse_inference_resolver_options is not search('[\x00-\x1f\x7f]')
+    fail_msg: Set ct_runtime_muse_inference_resolver_options to a single line of glibc resolver options.
+
+- name: Keep cache selection and download credentials out of environment overrides
+  ansible.builtin.assert:
+    that:
+      - item.key is match('^[A-Za-z_][A-Za-z0-9_]*\Z')
+      - item.key not in ['HOME', 'XDG_DATA_HOME', 'HF_HOME', 'HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN']
+      - item.value is string and item.value is not search('[\x00-\x1f\x7f]')
+  loop: "{{ ct_runtime_muse_inference_environment | dict2items }}"
+  no_log: true
+
+- name: Use the same selection and GPU visibility for preflight, pull and serve
+  ansible.builtin.set_fact:
+    ct_runtime_muse_inference_env: >-
+      {{ ct_runtime_muse_inference_environment
+         | combine({'RES_OPTIONS': ct_runtime_muse_inference_resolver_options | trim}
+                   if ct_runtime_muse_inference_resolver_options | trim else {})
+         | combine({
+          'HOME': ct_runtime_muse_inference_home,
+          'XDG_DATA_HOME': ct_runtime_muse_inference_home ~ '/.local/share',
+          'HF_HOME': ct_runtime_muse_inference_hf_cache_dir}) }}
+  no_log: true

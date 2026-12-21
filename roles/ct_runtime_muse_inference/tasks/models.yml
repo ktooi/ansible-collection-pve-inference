@@ -1,0 +1,106 @@
+---
+- name: Select a Muse catalog export under the service account
+  become: true
+  become_user: "{{ ct_runtime_muse_inference_user }}"
+  when: ct_runtime_muse_inference_local_model == ''
+  vars:
+    selection_path: "{{ ct_runtime_muse_inference_env.XDG_DATA_HOME }}/muse-inference/default-model"
+    muse_pull_argv: >-
+      {{ [ct_runtime_muse_inference_venv ~ '/bin/muse-inference', 'pull', ct_runtime_muse_inference_model]
+         + (['--variant', ct_runtime_muse_inference_variant] if ct_runtime_muse_inference_variant else []) }}
+    muse_pull_env: >-
+      {{ ct_runtime_muse_inference_env | combine({'HF_TOKEN': ct_runtime_muse_inference_hf_token} if ct_runtime_muse_inference_hf_token else {}) }}
+    muse_network_error: '(?i)temporary failure in name resolution|\[Errno 111\] Connection refused'
+    # Limit the fallback to Xet transport failures. Keep auth and integrity errors fatal.
+    muse_xet_transport_error: '(?i)CAS Client Error:.*(?:error decoding response body|error sending request for url)'
+    muse_retry_without_xet: >-
+      {{ 'HF_HUB_DISABLE_XET' not in ct_runtime_muse_inference_env
+         and ct_runtime_muse_inference_pull.rc | default(0) != 0
+         and ct_runtime_muse_inference_pull.stderr | default('') is search(muse_xet_transport_error) }}
+  block:
+    - name: Record the prior model selection
+      ansible.builtin.stat:
+        path: "{{ selection_path }}"
+      register: ct_runtime_muse_inference_previous
+
+    - name: Pull or verify the cached Muse export
+      ansible.builtin.command:
+        argv: "{{ muse_pull_argv }}"
+      environment: "{{ muse_pull_env }}"
+      register: ct_runtime_muse_inference_pull
+      failed_when: ct_runtime_muse_inference_pull.rc | default(1) != 0 and not muse_retry_without_xet
+      retries: "{{ ct_runtime_muse_inference_pull_network_retries }}"
+      until: >-
+        ct_runtime_muse_inference_pull is succeeded or
+        ct_runtime_muse_inference_pull.stderr | default('') is not search(muse_network_error)
+      changed_when: >-
+        ct_runtime_muse_inference_pull.rc | default(1) == 0 and
+        'Using downloaded model:' not in ct_runtime_muse_inference_pull.stdout
+      no_log: "{{ ct_runtime_muse_inference_hf_token | length > 0 }}"
+      notify: Restart Muse Inference
+
+    - name: Retry the Muse pull over standard HTTPS after an Xet transport failure
+      ansible.builtin.command:
+        argv: "{{ muse_pull_argv }}"
+      environment: "{{ muse_pull_env | combine({'HF_HUB_DISABLE_XET': '1'}) }}"
+      when: muse_retry_without_xet
+      register: ct_runtime_muse_inference_http_pull
+      retries: "{{ ct_runtime_muse_inference_pull_network_retries }}"
+      until: >-
+        ct_runtime_muse_inference_http_pull is succeeded or
+        ct_runtime_muse_inference_http_pull.stderr | default('') is not search(muse_network_error)
+      changed_when: >-
+        ct_runtime_muse_inference_http_pull.rc | default(1) == 0 and
+        'Using downloaded model:' not in ct_runtime_muse_inference_http_pull.stdout
+      no_log: "{{ ct_runtime_muse_inference_hf_token | length > 0 }}"
+      notify: Restart Muse Inference
+
+    # A different variant may already be cached. Compare content, not timestamps.
+    - name: Detect a changed selection even for an offline cache hit
+      ansible.builtin.stat:
+        path: "{{ selection_path }}"
+      register: ct_runtime_muse_inference_selected
+      failed_when: ct_runtime_muse_inference_selected.stat.checksum is not defined
+      changed_when: ct_runtime_muse_inference_previous.stat.checksum | default('') != ct_runtime_muse_inference_selected.stat.checksum | default('')
+      notify: Restart Muse Inference
+
+- name: Prepare a local CUDA export
+  when: ct_runtime_muse_inference_local_model != ''
+  block:
+    - name: Manage only this runtime's artifacts
+      when: ct_runtime_muse_inference_artifacts | length > 0
+      vars:
+        ct_model_artifacts: "{{ ct_runtime_muse_inference_artifacts }}"
+        ct_model_artifacts_owner: "{{ ct_runtime_muse_inference_user }}"
+        ct_model_artifacts_group: "{{ ct_runtime_muse_inference_group }}"
+        ct_model_artifacts_notify: [Restart Muse Inference]
+      block:
+        - name: Reject conflicting global artifact extra-vars
+          ansible.builtin.assert:
+            that:
+              - ct_model_artifacts == ct_runtime_muse_inference_artifacts
+              - ct_model_artifacts_owner == ct_runtime_muse_inference_user
+              - ct_model_artifacts_group == ct_runtime_muse_inference_group
+              - ct_model_artifacts_notify == ['Restart Muse Inference']
+          no_log: true
+
+        - name: Install checksum-pinned Muse files
+          ansible.builtin.include_role:
+            name: ktooi.pve_inference.ct_model_artifacts
+            apply:
+              environment: >-
+                {{ {'RES_OPTIONS': ct_runtime_muse_inference_env.RES_OPTIONS}
+                   if 'RES_OPTIONS' in ct_runtime_muse_inference_env else {} }}
+
+    - name: Check the local CUDA export as the Muse user
+      ansible.builtin.command:
+        argv:
+          - "{{ ct_runtime_muse_inference_venv }}/bin/python"
+          - -c
+          - "{{ lookup('ansible.builtin.file', 'check_export.py') }}"
+          - "{{ ct_runtime_muse_inference_local_model }}"
+          - "{{ 'vision' if ct_runtime_muse_inference_local_vision else 'text' }}"
+        expand_argument_vars: false
+      become: true
+      become_user: "{{ ct_runtime_muse_inference_user }}"
+      changed_when: false

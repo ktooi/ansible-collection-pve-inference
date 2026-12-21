@@ -1,0 +1,27 @@
+# Managed by Ansible. Catalog exports use the selection written by pull.
+{% if ct_runtime_muse_inference_local_model %}
+model = {{ ct_runtime_muse_inference_local_model | to_json(ensure_ascii=False) }}
+{% endif %}
+{% if ct_runtime_muse_inference_tokenizer or ct_runtime_muse_inference_local_model %}
+tokenizer = {{ (ct_runtime_muse_inference_tokenizer or 'tokenizers/' ~ ct_runtime_muse_inference_model) | to_json(ensure_ascii=False) }}
+{% endif %}
+model_id = {{ ct_runtime_muse_inference_served_model_name | to_json }}
+host = {{ ct_runtime_muse_inference_bind_host | to_json }}
+port = {{ ct_runtime_muse_inference_port | int }}
+context = {{ ct_runtime_muse_inference_context_length }}
+concurrency = {{ ct_runtime_muse_inference_concurrency }}
+default_max_tokens = {{ ct_runtime_muse_inference_default_max_tokens }}
+prefix_cache_entries = {{ ct_runtime_muse_inference_prefix_cache_entries }}
+prefix_checkpoint_prompt_end = {{ ct_runtime_muse_inference_prefix_checkpoint_prompt_end | to_json }}
+{% if ct_runtime_muse_inference_kv_storage %}
+kv_storage = {{ ct_runtime_muse_inference_kv_storage | to_json }}
+{% endif %}
+
+[backends.cuda]
+helion_kernels = {{ ct_runtime_muse_inference_helion_kernels | lower }}
+{% if ct_runtime_muse_inference_dflash is not none %}
+dflash = {{ ct_runtime_muse_inference_dflash | lower }}
+{% endif %}
+{% if ct_runtime_muse_inference_dflash_n_draft is not none %}
+dflash_n_draft = {{ ct_runtime_muse_inference_dflash_n_draft }}
+{% endif %}

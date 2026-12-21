@@ -1,0 +1,95 @@
+---
+- name: Validate Muse declarations before changing the CT
+  ansible.builtin.import_tasks: settings.yml
+
+- name: Explain Muse check mode
+  ansible.builtin.debug:
+    msg: Check mode validates settings only. GPU access, wheel installation, weights and API readiness require a deployment.
+  when: ansible_check_mode
+
+- name: Deploy Muse Inference
+  when: not ansible_check_mode
+  block:
+    - name: Prepare the private Muse account and Python environment
+      vars:
+        ct_runtime_common_user: "{{ ct_runtime_muse_inference_user }}"
+        ct_runtime_common_group: "{{ ct_runtime_muse_inference_group }}"
+        ct_runtime_common_home: "{{ ct_runtime_muse_inference_home }}"
+        ct_runtime_common_directories: ["{{ ct_runtime_muse_inference_home }}", "{{ ct_runtime_muse_inference_hf_cache_dir }}"]
+        ct_runtime_common_create_venv: true
+        ct_runtime_common_venv: "{{ ct_runtime_muse_inference_venv }}"
+      block:
+        - name: Guard against common-role extra-vars redirecting the install
+          ansible.builtin.assert:
+            that:
+              - ct_runtime_common_user == ct_runtime_muse_inference_user
+              - ct_runtime_common_group == ct_runtime_muse_inference_group
+              - ct_runtime_common_home == ct_runtime_muse_inference_home
+              - ct_runtime_common_directories == [ct_runtime_muse_inference_home, ct_runtime_muse_inference_hf_cache_dir]
+              - ct_runtime_common_create_venv is true
+              - ct_runtime_common_venv == ct_runtime_muse_inference_venv
+            fail_msg: Configure the account and paths with ct_runtime_muse_inference_* variables.
+
+        - name: Prepare guest packages, account, directories and venv
+          ansible.builtin.include_role:
+            name: ktooi.pve_inference.ct_runtime_common
+
+    - name: Install prerequisites for switching to the Muse user and checking packages
+      ansible.builtin.apt:
+        name: [acl, sudo, python3-packaging]
+        state: present
+
+    - name: Grant the service account requested GPU groups
+      ansible.builtin.user:
+        name: "{{ ct_runtime_muse_inference_user }}"
+        groups: "{{ ct_runtime_muse_inference_supplementary_groups }}"
+        append: true
+      when: ct_runtime_muse_inference_supplementary_groups | length > 0
+      notify: Restart Muse Inference
+
+    - name: Check Python and CUDA as the service user
+      ansible.builtin.import_tasks: preflight.yml
+      become: true
+      become_user: "{{ ct_runtime_muse_inference_user }}"
+      environment: "{{ ct_runtime_muse_inference_env }}"
+
+    - name: Install the pinned Muse binary distribution
+      ansible.builtin.pip:
+        executable: "{{ ct_runtime_muse_inference_venv }}/bin/pip"
+        name: muse-inference
+        version: "{{ ct_runtime_muse_inference_version }}"
+        extra_args: >-
+          {% if ct_runtime_muse_inference_pip_wheelhouse %}
+          --no-index --find-links {{ ct_runtime_muse_inference_pip_wheelhouse | quote }} --only-binary=:all:
+          {% else %}
+          --only-binary=muse-inference
+          {% endif %}
+          --timeout {{ ct_runtime_muse_inference_pip_timeout }}
+          --retries {{ ct_runtime_muse_inference_pip_retries }}
+        state: present
+      # Older pip ignores this environment variable but rejects --resume-retries.
+      # Only share the resolver option with root's pip, never the full service environment.
+      environment: >-
+        {{ {'PIP_RESUME_RETRIES': ct_runtime_muse_inference_pip_resume_retries | string}
+           | combine({'RES_OPTIONS': ct_runtime_muse_inference_env.RES_OPTIONS}
+                     if 'RES_OPTIONS' in ct_runtime_muse_inference_env else {}) }}
+      register: ct_runtime_muse_inference_install
+      retries: "{{ ct_runtime_muse_inference_pip_install_retries }}"
+      until: >-
+        ct_runtime_muse_inference_install is succeeded or
+        ct_runtime_muse_inference_install.msg | default('') is not
+        search('(?i)incomplete-download|ReadTimeoutError|read timed out|connection (broken|reset|refused)|temporary failure in name resolution')
+      notify: Restart Muse Inference
+
+    - name: Prepare the selected Muse export
+      ansible.builtin.import_tasks: models.yml
+
+    - name: Manage the Muse service
+      ansible.builtin.import_tasks: service.yml
+
+    - name: Manage ongoing Muse worker health checks
+      ansible.builtin.import_tasks: watchdog.yml
+
+    - name: Verify Muse readiness
+      ansible.builtin.import_tasks: readiness.yml
+      when: ct_runtime_muse_inference_check_ready

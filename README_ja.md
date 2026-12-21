@@ -53,6 +53,11 @@ flowchart TD
     F --> G2[role: ct_runtime_launcher_common]
     F --> H[role: ct_runtime_vllm]
 
+    P[playbooks/runtime_muse_inference.yml] --> Q[role: ct_runtime_muse_inference]
+    Q --> G
+    Q --> H2[role: ct_model_artifacts]
+    Q --> R[(Muse Inference systemd service)]
+
     I[playbooks/validate.yml] --> J[role: ct_validate]
 
     C --> K[(PVE host GPU ready)]
@@ -475,6 +480,7 @@ Role 詳細:
 - [`roles/ct_runtime_common/README.md`](roles/ct_runtime_common/README.md)
 - [`roles/ct_runtime_launcher_common/README.md`](roles/ct_runtime_launcher_common/README.md)
 - [`roles/ct_runtime_vllm/README.md`](roles/ct_runtime_vllm/README.md)
+- [`roles/ct_runtime_muse_inference/README.md`](roles/ct_runtime_muse_inference/README.md)
 - [`roles/ct_runtime_sdcpp/README.md`](roles/ct_runtime_sdcpp/README.md)
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
 - [`roles/ct_runtime_tgi/README.md`](roles/ct_runtime_tgi/README.md)
@@ -489,6 +495,7 @@ Role 詳細:
 - `playbooks/host_amd_gpu.yml`
 - `playbooks/ct_create.yml`
 - `playbooks/runtime_vllm.yml`
+- `playbooks/runtime_muse_inference.yml`
 - `playbooks/runtime_sdcpp.yml`
 - `playbooks/runtime_sglang.yml`
 - `playbooks/runtime_tgi.yml`
@@ -510,6 +517,36 @@ vLLM-Omni による画像/動画生成を選択できます。最新版の更新
 
 STT 用と画像生成用の CT で同じホスト GPU を共有する構成は、
 [共有 GPU のデプロイ例](examples/shared-nvidia/README.md)を参照してください。
+
+## Muse Inference
+
+[専用 Role](roles/ct_runtime_muse_inference/README.md) で、NVIDIA GPU を利用できる
+既存 CT に Meta の Glimmer 1.5 / 1.0 を導入できます。公式カタログからの取得と
+ローカルの CUDA 用 `.pte` に対応しています。専用の仮想環境と systemd サービスを使い、
+起動後はヘルスチェックとモデル ID の照合を行います。チャット生成の確認も選択できます。
+既定では [systemd タイマー](roles/ct_runtime_muse_inference/README.md#automatic-worker-recovery) が
+起動後 300 秒を過ぎてから `/health` を約 30 秒ごとに確認し、3 回連続で失敗すると
+稼働中のサービスを再起動してモデルを読み込み直します。手動停止中は起動しません。
+監視を無効にするには `ct_runtime_muse_inference_watchdog_enabled: false` を設定して再適用します。
+
+OpenCode の会話終了後も Muse がセッションを保持し、生成確認で HTTP 429
+(`capacity_exhausted`) が返ることがあります。全クライアントが毎回会話履歴を送る場合は、
+`ct_runtime_muse_inference_evict_idle_sessions: true` を設定すると、枠が必要なときに
+使用されていないセッションを解放できます。設定変更時に Muse が再起動します。
+[セッションの扱いと生成確認の設定](roles/ct_runtime_muse_inference/README.md#session-capacity-and-opencode) も参照してください。
+
+既定の待受先は `127.0.0.1:8000` です。vLLM と同居する場合はポートの競合と
+GPU メモリの空きに注意してください。[画像入力対応の設定例](examples/muse-inference/glimmer-vision.yml)
+ではポート 8100 を使います。実機でのデプロイと推論は未検証です。
+CT の DNS 障害で初回の取得が進まない場合は、Glimmer 1.5 の INT4 画像対応モデルを
+[踏み台で取得・検証して SSH で転送](roles/ct_runtime_muse_inference/README.md#stage-glimmer-15-int4-vision-from-a-connected-machine)できます。
+Git LFS でクローンしたモデルを [LAN 内の HTTP サーバーから取得する手順](examples/muse-inference/README.md) と
+[Vars の例](examples/muse-inference/glimmer-vision-mirror.yml) も用意しています。
+この例では CT が 3 ファイルの SHA-256 を検証し、Hugging Face に接続せずにモデルを読み込みます。
+
+```sh
+ansible-playbook -i inventory.ini playbooks/runtime_muse_inference.yml --limit muse-ct
+```
 
 ## stable-diffusion.cpp: native 画像 API バックエンド
 

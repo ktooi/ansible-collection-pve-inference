@@ -1,0 +1,29 @@
+[Unit]
+Description=Meta Muse Inference
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ ct_runtime_muse_inference_user }}
+Group={{ ct_runtime_muse_inference_group }}
+WorkingDirectory={{ ct_runtime_muse_inference_home }}
+EnvironmentFile={{ ct_runtime_muse_inference_config_dir }}/muse.env
+{% if ct_runtime_muse_inference_evict_idle_sessions %}
+ExecStart={{ ct_runtime_muse_inference_venv }}/bin/python -I {{ ct_runtime_muse_inference_config_dir }}/serve_with_eviction.py {{ ct_runtime_muse_inference_config_dir }}/muse.toml
+{% else %}
+ExecStart={{ ct_runtime_muse_inference_venv }}/bin/muse-inference serve --config {{ ct_runtime_muse_inference_config_dir }}/muse.toml
+{% endif %}
+Restart={{ ct_runtime_muse_inference_systemd_restart }}
+RestartSec={{ ct_runtime_muse_inference_systemd_restart_sec }}
+TimeoutStopSec=120
+NoNewPrivileges=true
+UMask=0027
+{% if ct_runtime_muse_inference_systemd_log_to_files %}
+LogsDirectory=muse-inference
+StandardOutput=append:/var/log/muse-inference/stdout.log
+StandardError=append:/var/log/muse-inference/stderr.log
+{% endif %}
+
+[Install]
+WantedBy=multi-user.target
