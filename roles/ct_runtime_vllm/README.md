@@ -18,11 +18,13 @@ This role can consume shared values from `ct_runtime_launcher_common`, while run
 
 ### Qwen4
 
-See [the Qwen4 deployment guide](../../examples/vllm/README.md) for a BF16
-four-GPU trial and a single-GPU FP8 recipe. The examples use a separate venv
-and service. For the official Qwen4 model IDs or a `qwen4` parser, the CUDA
-role checks model and parser registration and the visible GPU count before
-changing the service. Leave the nightly commit empty for the usual pip path.
+See [the Qwen4 deployment guide](../../examples/vllm/README.md) for shared
+RTX 3090s (RadixArk NVFP4), four idle cards (BF16) and one datacenter GPU
+(FP8). The examples use a separate venv and service. For the example model
+IDs or a `qwen4` parser, the CUDA role checks model and parser registration
+and the visible GPU count before changing the service. The shared profile
+also checks free VRAM on the first TP × PP visible GPUs when the service is
+inactive. Leave the nightly commit empty for the usual pip path.
 
 ### Tuning example
 ```yaml
@@ -102,6 +104,7 @@ flowchart TD
 | `ct_runtime_vllm_tensor_parallel_size` | Tensor parallel size | `1` | Integer `>=1` |
 | `ct_runtime_vllm_pipeline_parallel_size` | Pipeline parallel size | `1` | Integer `>=1` |
 | `ct_runtime_vllm_gpu_memory_utilization` | GPU memory utilization ratio | `0.9` | Float `0.1..1.0` |
+| `ct_runtime_vllm_qwen4_headroom_mib` | Extra free VRAM required per GPU above the utilization target for Qwen4 cold starts | `0` | Integer MiB, zero disables this check |
 | `ct_runtime_vllm_dtype` | Weights/compute dtype | `auto` | `auto`, `float16`, `bfloat16`, etc. |
 | `ct_runtime_vllm_kv_cache_dtype` | KV cache dtype | `auto` | `auto`, `fp8`, etc. |
 | `ct_runtime_vllm_max_model_len` | Max model context length | `8192` | Integer `>=1` |

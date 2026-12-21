@@ -10,6 +10,13 @@
       - ct_runtime_vllm_readiness_delay is integer and ct_runtime_vllm_readiness_delay >= 0
     fail_msg: Use a full lowercase vLLM commit SHA or an empty string, a boolean API check and integer timeouts and retries.
 
+- name: Validate Qwen4 cold start memory settings
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_vllm_qwen4_headroom_mib is integer and ct_runtime_vllm_qwen4_headroom_mib >= 0
+      - ct_runtime_vllm_qwen4_headroom_mib == 0 or 0 < (ct_runtime_vllm_gpu_memory_utilization | float) <= 1
+    fail_msg: Use nonnegative integer MiB for Qwen4 headroom and a GPU memory utilization above zero and at most one.
+
 - name: Require compatible settings for the CUDA nightly
   ansible.builtin.assert:
     that:

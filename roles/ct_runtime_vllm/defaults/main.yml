@@ -25,6 +25,8 @@ ct_runtime_vllm_pipeline_parallel_size: "{{ ct_runtime_launcher_pipeline_paralle
 
 # Throughput / memory tuning
 ct_runtime_vllm_gpu_memory_utilization: "{{ ct_runtime_launcher_gpu_memory_utilization | default(0.9) }}"
+# Extra free VRAM per GPU on Qwen4 cold starts. Zero disables the check.
+ct_runtime_vllm_qwen4_headroom_mib: 0
 ct_runtime_vllm_dtype: "{{ ct_runtime_launcher_dtype | default('auto') }}"
 ct_runtime_vllm_kv_cache_dtype: "{{ ct_runtime_launcher_kv_cache_dtype | default('auto') }}"
 ct_runtime_vllm_max_model_len: "{{ ct_runtime_launcher_context_length | default(8192) }}"

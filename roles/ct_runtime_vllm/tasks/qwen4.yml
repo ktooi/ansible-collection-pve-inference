@@ -1,0 +1,22 @@
+---
+- name: Check whether the Qwen4 service already occupies VRAM
+  ansible.builtin.command:
+    argv: [systemctl, is-active, --quiet, --, "{{ ct_runtime_vllm_service_name }}"]
+  register: ct_runtime_vllm_qwen4_active
+  changed_when: false
+  failed_when: ct_runtime_vllm_qwen4_active.rc not in [0, 3, 4]
+  when: ct_runtime_vllm_qwen4_headroom_mib > 0
+
+- name: Verify Qwen4 support, GPU count and optional cold start memory budget
+  ansible.builtin.command:
+    argv:
+      - "{{ ct_runtime_vllm_venv }}/bin/python"
+      - -I
+      - -c
+      - "{{ lookup('ansible.builtin.file', 'check_qwen4.py') }}"
+      - "{{ ct_runtime_vllm_tensor_parallel_size }}"
+      - "{{ ct_runtime_vllm_pipeline_parallel_size }}"
+      - "{{ ct_runtime_vllm_gpu_memory_utilization }}"
+      - "{{ 0 if ct_runtime_vllm_qwen4_active.rc | default(0) == 0 else ct_runtime_vllm_qwen4_headroom_mib }}"
+    expand_argument_vars: false
+  changed_when: false

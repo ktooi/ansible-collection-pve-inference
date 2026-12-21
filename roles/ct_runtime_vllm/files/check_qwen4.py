@@ -1,5 +1,6 @@
 """Check the installed vLLM build without loading Qwen4 weights."""
 
+import math
 import sys
 
 import torch
@@ -17,3 +18,19 @@ required = int(sys.argv[1]) * int(sys.argv[2])
 visible = torch.cuda.device_count()
 if visible < required:
     sys.exit(f"Qwen4 parallelism requires {required} GPUs, but torch sees {visible} in this CT.")
+
+headroom_mib = int(sys.argv[4])
+if headroom_mib:
+    utilization = float(sys.argv[3])
+    mib = 1024**2
+    shortfalls = []
+    for device in range(required):
+        free, total = torch.cuda.mem_get_info(device)
+        minimum = math.ceil(total * utilization) + headroom_mib * mib
+        if free < minimum:
+            shortfalls.append(f"GPU {device}: {free // mib} MiB free, {math.ceil(minimum / mib)} MiB required")
+    if shortfalls:
+        sys.exit(
+            f"Insufficient VRAM for Qwen4 ({utilization:.1%} of each GPU plus {headroom_mib} MiB headroom). "
+            + ". ".join(shortfalls)
+        )

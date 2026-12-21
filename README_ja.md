@@ -510,15 +510,20 @@ MIT
 
 ## vLLM で Qwen4 を使う
 
-[Qwen4 の導入手順](examples/vllm/README.md) に RTX 3090 × 4 向けの
-[BF16 構成](examples/vllm/qwen4-35b-a3b.yml) と H100/H200 など 1 枚向けの
-[FP8 構成](examples/vllm/qwen4-35b-a3b-fp8.yml) を用意しています。どちらも
-専用の仮想環境に vLLM の nightly を導入し、`127.0.0.1:8200` でモデル ID
-`qwen4` を確認します。実機での推論は未検証です。
+[Qwen4 の導入手順](examples/vllm/README.md) から、環境に合う設定を 1 つ選びます。
 
-BF16 では重み用の VRAM 約 72.7 GB に加えて、CT 側の RAM に約 41 GB の
-N-gram テーブルと実行用の余裕が必要です。設定例ではモデルのコードを実行できる
-`--trust-remote-code` を指定しています。信頼できるモデルとリビジョンを選んでください。
+- RTX 3090 × 4 を他のモデルと共有する場合は [RadixArk の NVFP4 構成](examples/vllm/qwen4-35b-a3b-rtx3090-shared.yml)
+  を試せます。第三者が量子化した重みを Marlin で使い、テキストのみ、32,768 トークン、
+  同時実行 1 件から始めます。各 GPU の総容量の 50%（約 12 GiB）を目標にし、
+  起動前に各 GPU でさらに 1 GiB の余裕があるか確認します。既に Qwen4 が稼働中なら
+  この空き容量の確認を省きます。CT の RAM にも N-gram テーブルと実行用の空きが必要です。
+- RTX 3090 × 4 を専有できる場合は [公式 BF16 構成](examples/vllm/qwen4-35b-a3b.yml)
+  を試せます。重みに約 72.7 GB の VRAM、N-gram テーブルに約 41 GB の RAM が必要です。
+- H100/H200 など 1 枚向けには [公式 FP8 構成](examples/vllm/qwen4-35b-a3b-fp8.yml) があります。
+
+公式モデル向けの 2 構成では `--trust-remote-code` を指定しています。コードとリビジョンを
+確認してから利用してください。全構成で専用の仮想環境に vLLM の nightly を導入し、
+`127.0.0.1:8200` でモデル ID `qwen4` を確認します。実機での推論は未検証です。
 
 ## vLLM: STT・話者分離・画像/動画生成
 

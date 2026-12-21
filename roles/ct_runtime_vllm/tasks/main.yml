@@ -951,22 +951,13 @@
     - ct_runtime_vllm_require_torch_cuda_available
 
 - name: Verify Qwen4 support before configuring the service
-  ansible.builtin.command:
-    argv:
-      - "{{ ct_runtime_vllm_venv }}/bin/python"
-      - -I
-      - -c
-      - "{{ lookup('ansible.builtin.file', 'check_qwen4.py') }}"
-      - "{{ ct_runtime_vllm_tensor_parallel_size }}"
-      - "{{ ct_runtime_vllm_pipeline_parallel_size }}"
-    expand_argument_vars: false
-  changed_when: false
+  ansible.builtin.import_tasks: qwen4.yml
   when:
     - not ansible_check_mode
     - ct_runtime_vllm_device == 'cuda'
     - >-
       ct_runtime_vllm_tool_call_parser == 'qwen4' or ct_runtime_vllm_reasoning_parser == 'qwen4' or
-      ct_runtime_vllm_model in ['Qwen/Qwen4-35B-A3B', 'Qwen/Qwen4-35B-A3B-FP8']
+      ct_runtime_vllm_model in ['Qwen/Qwen4-35B-A3B', 'Qwen/Qwen4-35B-A3B-FP8', 'RadixArk/Qwen4-35B-A3B-NVFP4']
 
 - name: Deploy managed model and LoRA artifacts
   ansible.builtin.include_role:

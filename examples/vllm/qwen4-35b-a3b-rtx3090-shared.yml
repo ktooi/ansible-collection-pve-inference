@@ -1,0 +1,42 @@
+---
+# Experimental TP 4 on shared 24 GiB RTX 3090s. NVFP4 weights via Marlin,
+# BF16 activations and indexer. Keep remote checkpoint code disabled.
+ct_runtime_common_venv: /opt/inference/qwen4-venv
+ct_runtime_vllm_venv: "{{ ct_runtime_common_venv }}"
+ct_runtime_vllm_service_name: vllm-qwen4.service
+ct_runtime_vllm_env_file: /etc/default/vllm-qwen4
+ct_runtime_vllm_systemd_log_to_files: false
+ct_runtime_vllm_backend: core
+ct_runtime_vllm_nightly_commit: "d38ccb1d6155b331419cab05d31ef1028a550087"
+ct_runtime_vllm_model: RadixArk/Qwen4-35B-A3B-NVFP4
+ct_runtime_vllm_pass_served_model_name: true
+ct_runtime_vllm_served_model_name: qwen4
+ct_runtime_vllm_bind_host: 127.0.0.1
+ct_runtime_vllm_port: 8200
+
+ct_runtime_vllm_tensor_parallel_size: 4
+ct_runtime_vllm_pipeline_parallel_size: 1
+# Target half of each GPU's total memory and check for another 1 GiB free.
+ct_runtime_vllm_gpu_memory_utilization: 0.50
+ct_runtime_vllm_qwen4_headroom_mib: 1024
+ct_runtime_vllm_dtype: bfloat16
+ct_runtime_vllm_kv_cache_dtype: auto
+ct_runtime_vllm_max_model_len: 32768
+ct_runtime_vllm_max_num_seqs: 1
+ct_runtime_vllm_max_num_batched_tokens: 2048
+ct_runtime_vllm_language_model_only: true
+ct_runtime_vllm_enable_mtp: false
+ct_runtime_vllm_enable_auto_tool_choice: true
+ct_runtime_vllm_tool_call_parser: qwen4
+ct_runtime_vllm_reasoning_parser: qwen4
+ct_runtime_vllm_extra_args: >-
+  --enable-prefix-caching --attention-config.indexer_kv_dtype bf16
+  --mamba-ssm-cache-dtype bfloat16 --disable-flashinfer-autotune
+  --distributed-executor-backend mp --disable-custom-all-reduce --enforce-eager
+
+ct_runtime_vllm_engine_ready_timeout: 3600
+ct_runtime_vllm_check_ready: true
+ct_runtime_vllm_readiness_retries: 720
+ct_runtime_vllm_readiness_delay: 5
+ct_validate_check_service_name: "{{ ct_runtime_vllm_service_name }}"
+ct_validate_check_api_url: "http://127.0.0.1:{{ ct_runtime_vllm_port }}/health"

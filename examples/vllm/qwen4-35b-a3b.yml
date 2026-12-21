@@ -1,5 +1,5 @@
 ---
-# Trial for four 24 GiB RTX 3090s. Requires host RAM for the 41 GB N-gram
+# Trial for four idle 24 GiB RTX 3090s. Requires host RAM for the 41 GB N-gram
 # table as well as runtime headroom. Review the checkpoint code before use.
 ct_runtime_common_venv: /opt/inference/qwen4-venv
 ct_runtime_vllm_venv: "{{ ct_runtime_common_venv }}"

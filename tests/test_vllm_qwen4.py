@@ -53,7 +53,8 @@ class Qwen4Tests(unittest.TestCase):
         tasks = yaml.safe_load((ROLE / 'tasks/serving_settings.yml').read_text())
         for key, value in [('nightly_commit', '../nightly'), ('version', '0.35.0'),
                            ('backend', 'omni'), ('torch_package', 'torch==2.0'),
-                           ('check_ready', 'false'), ('readiness_retries', 0)]:
+                           ('check_ready', 'false'), ('readiness_retries', 0),
+                           ('qwen4_headroom_mib', -1), ('qwen4_headroom_mib', True)]:
             with self.subTest(key=key):
                 self.play(tasks, success=False, **{'ct_runtime_vllm_' + key: value})
 
@@ -94,8 +95,12 @@ log.write_text(json.dumps(sys.argv[1:]))
         for name in ['env', 'service']:
             tasks.append({'ansible.builtin.template': {
                 'src': str(ROLE / f'templates/vllm.{name}.j2'), 'dest': str(self.root / name)}})
-        for suffix, tp, indexer in [('', '4', 'bf16'), ('-FP8', '1', 'fp8')]:
-            values = yaml.safe_load((EXAMPLES / f'qwen4-35b-a3b{suffix.lower()}.yml').read_text())
+        for suffix, model, tp, indexer in [
+            ('', 'Qwen/Qwen4-35B-A3B', '4', 'bf16'),
+            ('-fp8', 'Qwen/Qwen4-35B-A3B-FP8', '1', 'fp8'),
+            ('-rtx3090-shared', 'RadixArk/Qwen4-35B-A3B-NVFP4', '4', 'bf16'),
+        ]:
+            values = yaml.safe_load((EXAMPLES / f'qwen4-35b-a3b{suffix}.yml').read_text())
             values['ct_runtime_common_venv'] = str(self.root)
             self.play(tasks, **values)
             env = dict(line.split('=', 1) for line in (self.root / 'env').read_text().splitlines() if '=' in line)
@@ -103,7 +108,7 @@ log.write_text(json.dumps(sys.argv[1:]))
             unit = (self.root / 'service').read_text()
             cmd = next(line.split('=', 1)[1] for line in unit.splitlines() if line.startswith('ExecStart='))
             args = json.loads(subprocess.check_output(shlex.split(cmd), env=env, text=True, timeout=10))
-            self.assertEqual(args[:2], ['serve', 'Qwen/Qwen4-35B-A3B' + suffix])
+            self.assertEqual(args[:2], ['serve', model])
             for key, value in [('--host', '127.0.0.1'), ('--port', '8200'), ('--tensor-parallel-size', tp),
                                ('--attention-config.indexer_kv_dtype', indexer), ('--served-model-name', 'qwen4'),
                                ('--tool-call-parser', 'qwen4'), ('--reasoning-parser', 'qwen4')]:
@@ -111,13 +116,22 @@ log.write_text(json.dumps(sys.argv[1:]))
             self.assertIn('--enable-auto-tool-choice', args)
             self.assertIn('--enable-prefix-caching', args)
             self.assertEqual('--language-model-only' in args, tp == '4')
+            if suffix == '-rtx3090-shared':
+                self.assertEqual(values['ct_runtime_vllm_qwen4_headroom_mib'], 1024)
+                for key, value in [('--gpu-memory-utilization', '0.5'), ('--kv-cache-dtype', 'auto'),
+                                   ('--max-model-len', '32768'), ('--max-num-seqs', '1'),
+                                   ('--max-num-batched-tokens', '2048'), ('--mamba-ssm-cache-dtype', 'bfloat16')]:
+                    self.assertEqual(args[args.index(key) + 1], value, args)
+                self.assertIn('--enforce-eager', args)
+                self.assertNotIn('--trust-remote-code', args)
+                self.assertNotIn('--speculative_config', args)
 
     def test_preflight_checks_model_parsers_and_parallelism(self):
         script = str(ROLE / 'files/check_qwen4.py')
         registry, reasoning, tools, torch = Mock(), Mock(), Mock(), Mock()
         modules = {'vllm.model_executor.models.registry': registry, 'vllm.reasoning': reasoning,
                    'vllm.tool_parsers': tools, 'torch': torch}
-        with patch.dict(sys.modules, modules), patch.object(sys, 'argv', [script, '4', '1']):
+        with patch.dict(sys.modules, modules), patch.object(sys, 'argv', [script, '4', '1', '0.5', '0']):
             registry.ModelRegistry.get_supported_archs.return_value = {'Qwen4ExpForConditionalGeneration'}
             with self.assertRaisesRegex(SystemExit, 'Qwen4Moe'):
                 runpy.run_path(script)
@@ -132,6 +146,27 @@ log.write_text(json.dumps(sys.argv[1:]))
                 runpy.run_path(script)
             torch.cuda.device_count.return_value = 4
             runpy.run_path(script)
+            torch.cuda.mem_get_info.assert_not_called()
+            sys.argv[-1] = '1024'
+            gib = 1024**3
+            torch.cuda.mem_get_info.return_value = (13 * gib, 24 * gib)
+            runpy.run_path(script)
+            torch.cuda.mem_get_info.side_effect = [(free * gib, 24 * gib) for free in (16, 16, 12, 15)]
+            with self.assertRaisesRegex(SystemExit, 'GPU 2: 12288 MiB free, 13312 MiB required'):
+                runpy.run_path(script)
+
+    def test_memory_check_only_applies_to_cold_starts(self):
+        tasks = yaml.safe_load((ROLE / 'tasks/qwen4.yml').read_text())
+        tasks[1]['ansible.builtin.command']['argv'][3] = 'preflight'
+        python = self.root / 'bin/python'
+        python.write_text('#!/bin/sh\nprintf "%s " "$@" > "' + str(self.root / 'argv') + '"\n')
+        python.chmod(0o755)
+        for rc, margin, expected in [(3, 1024, 1024), (4, 1024, 1024), (0, 1024, 0), (1, 0, 0)]:
+            with self.subTest(rc=rc, margin=margin):
+                tasks[0]['ansible.builtin.command']['argv'] = ['/bin/sh', '-c', f'exit {rc}']
+                self.play(tasks, ct_runtime_vllm_qwen4_headroom_mib=margin, ct_runtime_vllm_gpu_memory_utilization=0.5)
+                self.assertEqual((self.root / 'argv').read_text().split(),
+                                 ['-I', '-c', 'preflight', '4', '1', '0.5', str(expected)])
 
     def test_readiness_requires_health_and_the_correct_served_id(self):
         class Handler(http.server.BaseHTTPRequestHandler):

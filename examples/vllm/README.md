@@ -2,14 +2,49 @@
 
 Choose one host-vars file for the existing `runtime_vllm.yml` playbook.
 The profiles share the `vllm-qwen4.service` name, `/etc/default/vllm-qwen4`,
-`/opt/inference/qwen4-venv` and loopback port 8200. Applying the other
-profile replaces the first. Existing services such as Muse keep running
-and may occupy the GPU memory needed by Qwen4.
+`/opt/inference/qwen4-venv` and loopback port 8200. Changing profiles
+replaces the previous Qwen4 service settings. Existing services such as
+Muse keep running and may occupy the GPU memory needed by Qwen4.
 
 | File | Model | Initial target | Context | Input |
 |---|---|---|---|---|
-| [BF16](qwen4-35b-a3b.yml) | [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) | Trial with four RTX 3090 24 GiB cards, TP 4 | 32,768 | Text |
+| [Shared RTX 3090](qwen4-35b-a3b-rtx3090-shared.yml) | [RadixArk/Qwen4-35B-A3B-NVFP4](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4) | Trial with four shared RTX 3090 cards, TP 4 | 32,768 | Text |
+| [BF16](qwen4-35b-a3b.yml) | [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) | Trial with four idle RTX 3090 24 GiB cards, TP 4 | 32,768 | Text |
 | [FP8](qwen4-35b-a3b-fp8.yml) | [Qwen/Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) | One H100, H200 or datacenter Blackwell GPU | 131,072 | Text and vision |
+
+## Sharing four RTX 3090s
+
+With just under 16 GiB free per GPU, the official BF16 weights alone exceed
+the combined free memory. The shared profile uses a third-party checkpoint.
+A [two-card report](https://github.com/vllm-project/vllm/issues/71952)
+describes [Marlin](https://github.com/vllm-project/vllm/blob/d38ccb1d6155b331419cab05d31ef1028a550087/vllm/model_executor/kernels/linear/nvfp4/marlin.py)
+running its 4-bit weights with 16-bit activations on Ampere and the FP8
+N-gram table in host RAM. The four-card profile uses a different
+vLLM build. Check the CT's RAM limit as well as free VRAM. The exact host
+memory requirement and TP 4 inference are unverified.
+
+Before starting, check the least free GPU in the CT.
+
+```sh
+nvidia-smi --query-gpu=index,name,memory.total,memory.free --format=csv
+free -h
+# On cgroup v2, compare the CT limit with current usage in bytes.
+cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current
+```
+
+- `ct_runtime_vllm_gpu_memory_utilization: 0.50` targets half of each GPU's
+  **total** memory, about 12 GiB per 24 GiB card. Other processes can still
+  consume VRAM during startup or inference.
+- With `ct_runtime_vllm_qwen4_headroom_mib: 1024`, the role checks for
+  roughly 13 GiB free **on each of the four cards** before a cold start.
+  It reports any shortfalls without stopping other services. An active
+  Qwen4 service skips this check because its own allocations reduce free
+  memory. Check manually before switching profiles on a running service.
+  Setting the margin to zero disables this check.
+- The initial limit is one text sequence with 2,048 tokens per batch.
+  If the journal reports insufficient KV cache, try
+  `-e ct_runtime_vllm_max_model_len=16384`. Reducing context cannot fix a
+  shortage of space for the weights themselves.
 
 ## Before deployment
 
@@ -24,14 +59,15 @@ and may occupy the GPU memory needed by Qwen4.
   Allow additional memory for the runtime and cache, and disk space for the
   whole checkpoint, Python environment and build caches. Weights can be
   unevenly distributed across GPUs.
-- The four-card configuration is an experimental starting point. The
+- The four-card configurations are experimental starting points. The
   [QSA indexer](https://github.com/vllm-project/vllm/blob/d38ccb1d6155b331419cab05d31ef1028a550087/vllm/models/qwen4_exp/nvidia/qsa_indexer.py)
-  requires SM89 or newer for FP8. The RTX 3090 is SM86, so the BF16 profile
-  explicitly uses the BF16 indexer, eager execution, one sequence and no MTP.
+  requires SM89 or newer for FP8. The RTX 3090 is SM86, so both profiles
+  use a BF16 indexer, eager execution, one sequence and no MTP.
   Increase `ct_runtime_vllm_max_model_len` to `131072` only after checking
   the available KV cache. GPU deployment and generation remain unverified.
-- Both profiles pass `--trust-remote-code` as in the upstream recipe. This
-  allows Python code from the checkpoint to run as the service account.
+- Only the two official Qwen profiles pass `--trust-remote-code` as in the
+  upstream recipe. This allows Python code from the checkpoint to run as
+  the service account.
   Use a reviewed source. To pin a Hub snapshot, append `--revision` and
   `--code-revision` with the reviewed model and code commit hashes to
   `ct_runtime_vllm_extra_args`, keeping the existing options. Alternatively,
@@ -43,15 +79,16 @@ Run from the collection root on the controller. Substitute your inventory
 and CT name. Keep any host-specific CUDA mount settings in inventory.
 
 ```sh
-profile=examples/vllm/qwen4-35b-a3b.yml
+profile=examples/vllm/qwen4-35b-a3b-rtx3090-shared.yml
 ansible-playbook -i inventory/ playbooks/runtime_vllm.yml \
   --limit ct-qwen4 -e @"$profile"
 ```
 
-For a model already mirrored to the CT, append
-`-e ct_runtime_vllm_model=/srv/models/Qwen4-35B-A3B`. The directory must be
-readable by the service user and include the actual weights, configuration,
-tokenizer, processor files and required code. Expand Git LFS pointers first.
+For a model already mirrored to the CT, use the matching checkpoint, e.g.
+`-e ct_runtime_vllm_model=/srv/models/Qwen4-35B-A3B-NVFP4` for the shared
+profile. The directory must be readable by the service user and include
+the actual weights, configuration, tokenizer, processor files and required
+code. Expand Git LFS pointers first.
 The API model ID stays `qwen4`. To persist the profile, put the chosen vars
 in the CT's host vars and omit `-e @"$profile"` on future runs.
 
