@@ -59,6 +59,49 @@ def model_artifacts_validate(value):
     return result
 
 
+def _download_error(result):
+    # get_url can include URLs, headers and arbitrary server text in its errors.
+    # Never interpolate the raw message or response in a diagnostic.
+    status = str(result.get("status_code", ""))
+    if re.fullmatch(r"[1-5][0-9]{2}", status) and status != "200":
+        hint = {
+            "401": "check credentials",
+            "403": "check access permissions or proxy policy",
+            "404": "check the mirror directory and filename",
+            "407": "check proxy authentication",
+        }.get(status)
+        return f"HTTP {status}" + (f", {hint}" if hint else "")
+    message = str(result.get("msg", "")).lower()
+    for pattern, reason in (
+        ("checksum", "checksum verification failed"),
+        ("certificate_verify_failed|certificate verify failed", "TLS certificate verification failed"),
+        ("name resolution|name or service not known|getaddrinfo", "DNS lookup failed"),
+        ("connection refused", "connection refused"),
+        ("no route to host|network is unreachable", "network unreachable"),
+        ("timed out|timeout", "request timed out"),
+        ("incomplete read|connection reset", "transfer interrupted"),
+        ("no space left on device", "insufficient disk space"),
+        ("permission denied|not writable", "local permission denied"),
+    ):
+        if re.search(pattern, message):
+            return reason
+    return "download or installation failed"
+
+
+def model_artifact_failure_summary(result):
+    failures = []
+    for index, entry in enumerate(result.get("results", []), start=1):
+        if not entry.get("failed"):
+            continue
+        # Only use the local filename already visible in the destination checks.
+        filename = posixpath.basename(entry.get("item", {}).get("dest", ""))
+        label = f"#{index}"
+        if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", filename):
+            label += " " + filename
+        failures.append(f"{label} ({_download_error(entry)})")
+    return "Model artifact failure. " + (", ".join(failures) if failures else _download_error(result))
+
+
 def vllm_lora_adapters_validate(value, backend):
     _list(value, "ct_runtime_vllm_lora_adapters")
     if backend not in ("core", "omni"):
@@ -102,5 +145,6 @@ def vllm_lora_requests(value):
 class FilterModule:
     def filters(self):
         return {"model_artifacts_validate": model_artifacts_validate,
+                "model_artifact_failure_summary": model_artifact_failure_summary,
                 "vllm_lora_adapters_validate": vllm_lora_adapters_validate,
                 "vllm_lora_requests": vllm_lora_requests}

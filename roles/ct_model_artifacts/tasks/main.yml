@@ -31,24 +31,31 @@
     mode: "{{ ct_model_artifacts_directory_mode }}"
   loop: "{{ ct_model_artifacts_validated | map(attribute='dest') | map('dirname') | unique | list }}"
 
-- name: Download and verify managed model artifacts
-  ansible.builtin.get_url:
-    url: "{{ item.url }}"
-    dest: "{{ item.dest }}"
-    checksum: "{{ item.checksum }}"
-    headers: "{{ item.headers }}"
-    owner: "{{ ct_model_artifacts_owner }}"
-    group: "{{ ct_model_artifacts_group }}"
-    mode: "{{ ct_model_artifacts_file_mode }}"
-    tmp_dest: "{{ item.dest | dirname }}"
-    timeout: "{{ ct_model_artifacts_timeout }}"
-    validate_certs: "{{ ct_model_artifacts_validate_certs }}"
-    unredirected_headers: [Authorization]
-    use_netrc: false
-  loop: "{{ ct_model_artifacts_validated }}"
-  loop_control:
-    label: "{{ item.name }}"
-  no_log: "{{ ct_model_artifacts_no_log }}"
-  diff: false
-  notify: "{{ ct_model_artifacts_notify }}"
+- name: Install managed model artifacts
   when: not ansible_check_mode
+  block:
+    - name: Download and verify managed model artifacts
+      ansible.builtin.get_url:
+        url: "{{ item.url }}"
+        dest: "{{ item.dest }}"
+        checksum: "{{ item.checksum }}"
+        headers: "{{ item.headers }}"
+        owner: "{{ ct_model_artifacts_owner }}"
+        group: "{{ ct_model_artifacts_group }}"
+        mode: "{{ ct_model_artifacts_file_mode }}"
+        tmp_dest: "{{ item.dest | dirname }}"
+        timeout: "{{ ct_model_artifacts_timeout }}"
+        use_proxy: "{{ ct_model_artifacts_use_proxy }}"
+        validate_certs: "{{ ct_model_artifacts_validate_certs }}"
+        unredirected_headers: [Authorization]
+        use_netrc: false
+      loop: "{{ ct_model_artifacts_validated }}"
+      loop_control:
+        label: "{{ item.name }}"
+      no_log: "{{ ct_model_artifacts_no_log }}"
+      diff: false
+      notify: "{{ ct_model_artifacts_notify }}"
+  rescue:
+    - name: Report failed model downloads without exposing source details
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_result | ktooi.pve_inference.model_artifact_failure_summary }}"

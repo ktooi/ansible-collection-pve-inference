@@ -393,7 +393,9 @@ tar --no-overwrite-dir -C "$CT" -xf -
 
         target = self.root / 'export'
         user = pwd.getpwuid(os.getuid()) if os.getuid() else pwd.getpwnam('nobody')
-        self.values.update(yaml.safe_load((examples / 'glimmer-vision-mirror.yml').read_text()))
+        mirror_vars = yaml.safe_load((examples / 'glimmer-vision-mirror.yml').read_text())
+        self.assertNotIn('muse_mirror_url', mirror_vars)
+        self.values.update(mirror_vars)
         self.values.update(pins, muse_mirror_dir=str(target), ct_runtime_muse_inference_user=user.pw_name,
                            ct_runtime_muse_inference_resolver_options='single-request-reopen',
                            ct_runtime_muse_inference_group=grp.getgrgid(user.pw_gid).gr_name)
@@ -416,7 +418,10 @@ tar --no-overwrite-dir -C "$CT" -xf -
                 self.assertEqual(config['backends']['cuda']['dflash_n_draft'], 15)
                 (target / 'model.pte').write_bytes(b'previous')
                 (web / 'model.pte').write_bytes(b'bad mirror')
-                self.assertNotIn('RESTART MUSE', self.play(*parts, success=False))
+                result = self.play(*parts, success=False)
+                self.assertNotIn('RESTART MUSE', result)
+                self.assertIn('model.pte (checksum verification failed)', result)
+                self.assertNotIn(self.values['muse_mirror_url'], result)
                 self.assertEqual((target / 'model.pte').read_bytes(), b'previous')
                 self.assertFalse(self.pull_log.exists())
             finally:

@@ -43,6 +43,21 @@ class ArtifactDeclarationTests(unittest.TestCase):
         with self.assertRaises(AnsibleFilterError):
             FILTERS.model_artifacts_validate([dict(self.asset(), checkum='typo')])
 
+    def test_failed_downloads_only_return_known_categories(self):
+        for reason, expected in [
+            ('[Errno -3] Temporary failure in name resolution', 'DNS lookup failed'),
+            ('[Errno 111] Connection refused', 'connection refused'),
+            ('[Errno 28] No space left on device', 'insufficient disk space'),
+            ('[SSL: CERTIFICATE_VERIFY_FAILED]', 'TLS certificate verification failed'),
+            ('The read operation timed out', 'request timed out'),
+            ('Unexpected response', 'download or installation failed'),
+        ]:
+            with self.subTest(reason=reason):
+                entry = dict(failed=True, msg=reason + ' private-url', status_code='404 private-status',
+                             response='private-response', item=dict(dest='/tmp/model.pte', url='private-url'))
+                self.assertEqual(FILTERS.model_artifact_failure_summary({'results': [entry]}),
+                                 f'Model artifact failure. #1 model.pte ({expected})')
+
     def test_lora_aliases_and_paths_are_safe_for_core_arguments(self):
         for adapter in [
             {'name': '--option', 'path': '/opt/adapter'},

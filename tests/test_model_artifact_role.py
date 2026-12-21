@@ -34,6 +34,9 @@ class ModelArtifactRoleTests(unittest.TestCase):
 
             def do_GET(self):
                 requests.append(self.path)
+                if self.path.startswith('/forbidden'):
+                    self.send_error(403, 'private-server-message')
+                    return
                 super().do_GET()
 
         self.server = http.server.ThreadingHTTPServer(
@@ -50,7 +53,8 @@ class ModelArtifactRoleTests(unittest.TestCase):
         self.thread.join()
         self.temporary.cleanup()
 
-    def run_role(self, assets, *, check=False, lora=None, backend='omni', maximum=16, integration=False, private_logs=False):
+    def run_role(self, assets, *, check=False, lora=None, backend='omni', maximum=16, integration=False,
+                 private_logs=False, use_proxy=None, proxy=None):
         values = {
             'ansible_python_interpreter': os.sys.executable,
             'ct_model_artifacts': assets,
@@ -58,6 +62,8 @@ class ModelArtifactRoleTests(unittest.TestCase):
             'ct_model_artifacts_group': grp.getgrgid(os.getgid()).gr_name,
             'ct_model_artifacts_no_log': private_logs,
         }
+        if use_proxy is not None:
+            values['ct_model_artifacts_use_proxy'] = use_proxy
         if integration:
             source = yaml.safe_load((ROOT / 'roles/ct_runtime_vllm/tasks/main.yml').read_text())
             tasks = [next(task for task in source if task['name'] == 'Deploy managed model and LoRA artifacts')]
@@ -84,11 +90,13 @@ class ModelArtifactRoleTests(unittest.TestCase):
         args = [executable, '-i', 'localhost,', '-c', 'local', str(playbook)]
         if check:
             args.append('--check')
+        proxy_env = (dict(http_proxy=proxy, HTTP_PROXY=proxy, NO_PROXY='', no_proxy='') if proxy else
+                     dict(NO_PROXY='127.0.0.1,localhost', no_proxy='127.0.0.1,localhost'))
         result = subprocess.run(args, capture_output=True, text=True, timeout=60,
             env=dict(os.environ, ANSIBLE_NOCOLOR='1', ANSIBLE_HOME=str(self.root / 'ansible-home'),
                      ANSIBLE_LOCAL_TEMP=str(self.root / 'tmp'),
                      ANSIBLE_COLLECTIONS_PATH=str(self.root / 'collections'),
-                     NO_PROXY='127.0.0.1,localhost', no_proxy='127.0.0.1,localhost'))
+                     **proxy_env))
         return result.returncode, result.stdout + result.stderr
 
     def asset(self, filename, data, *, dest=None):
@@ -140,6 +148,35 @@ class ModelArtifactRoleTests(unittest.TestCase):
         self.assertEqual(status, 0, output)
         self.assertNotIn('fixture-private-value', output)
         self.assertNotIn(asset['url'], output)
+
+    def test_private_failures_report_each_status_without_source_details(self):
+        good = self.asset('cached', b'unchanged')
+        missing = self.asset('model.pte', b'model')
+        missing['url'] += '-missing?token=private-query'
+        missing['headers'] = {'Authorization': 'Bearer private-header'}
+        denied = self.asset('aoti_cuda_blob.ptd', b'data')
+        denied['url'] = f'http://127.0.0.1:{self.server.server_port}/forbidden'
+        corrupt = self.asset('pos_embed.bin', b'vision')
+        (self.web / 'pos_embed.bin').write_bytes(b'corrupted')
+        status, output = self.run_role([good, missing, denied, corrupt], private_logs=True)
+        self.assertNotEqual(status, 0, output)
+        self.assertIn('#2 model.pte (HTTP 404', output)
+        self.assertIn('#3 aoti_cuda_blob.ptd (HTTP 403', output)
+        self.assertIn('#4 pos_embed.bin (checksum verification failed)', output)
+        self.assertNotIn('#1 cached', output)
+        for secret in ['private-query', 'private-header', 'private-server-message', 'http://127.0.0.1']:
+            self.assertNotIn(secret, output)
+
+    def test_lan_mirror_can_explicitly_skip_the_environment_proxy(self):
+        asset = self.asset('model.pte', b'weights')
+        # A request through the fixture as a proxy has an absolute URI and returns 404.
+        proxy = f'http://127.0.0.1:{self.server.server_port}'
+        status, output = self.run_role([asset], proxy=proxy, private_logs=True)
+        self.assertNotEqual(status, 0, output)
+        self.assertIn('HTTP 404', output)
+        status, output = self.run_role([asset], proxy=proxy, private_logs=True, use_proxy=False)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.requests, [asset['url'], '/model.pte'])
 
     def test_missing_adapter_layout_stops_before_runtime_configuration(self):
         status, output = self.run_role([], lora=[{'name': 'adapter-01', 'path': str(self.root / 'missing')}])

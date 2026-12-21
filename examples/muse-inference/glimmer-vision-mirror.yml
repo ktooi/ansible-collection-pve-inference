@@ -1,7 +1,7 @@
 ---
 # Use with the trusted JSON vars from verify-glimmer-vision.py.
-# Set this to the CT-reachable directory containing the three real files.
-muse_mirror_url: http://192.0.2.10:8080
+# Set the directory URL in host_vars or via -e so this file never overrides it.
+# muse_mirror_url: http://192.0.2.10:8080
 muse_mirror_dir: "/srv/models/glimmer_1_5/{{ muse_mirror_revision }}/cuda-int4-text-vision"
 
 ct_runtime_muse_inference_model: glimmer_1_5

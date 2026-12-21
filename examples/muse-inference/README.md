@@ -43,6 +43,8 @@ From the controller in another terminal, append the following options to your
 existing Muse playbook command. Here the example runs from the collection root.
 Use the CT-reachable **directory URL** without a trailing slash. For an internal
 repository manager, choose the raw files endpoint that returns actual bytes.
+Set `muse_mirror_url` in the CT's host variables or pass it as the last
+extra variable below. Replace the documentation IP with the mirror's address.
 
 ```sh
 ansible-playbook -i inventory.ini playbooks/runtime_muse_inference.yml --limit ct-meta-inference \
@@ -63,6 +65,36 @@ Keep both Vars files in the deployment or merge their contents into the CT's
 host variables, replacing the existing variant. A later run without the mirror
 settings can select the Hub again. Matching local checksums skip downloads.
 For new model revisions, verify the new checkout and refresh the pins.
+
+### Diagnose mirror failures
+
+Run this on the **CT** using the same base URL as Ansible. The example server
+above serves files directly at its root. Add a variant subdirectory to the
+URL only if the server publishes the parent directory.
+
+```sh
+base=http://192.0.2.10:8080
+for file in model.pte aoti_cuda_blob.ptd pos_embed.bin; do
+  curl -sSI --max-time 15 -o /dev/null -w "$file HTTP %{http_code}\n" "$base/$file"
+done
+```
+
+These HEAD requests avoid downloading weights. The example server returns
+200 for each file. Some repository managers disable HEAD. In that case use
+the status reported by Ansible's GET. Keep `ct_model_artifacts_no_log` enabled.
+
+- **404** — check the document root, path, filename case and effective
+  `muse_mirror_url`. Earlier example files assigned a sample address that
+  could override host variables when loaded with `-e @...`.
+- **401 or 403** — check read access, authentication and proxy policy.
+- **000 or connection errors** — check the bind address, TCP port and firewall
+  between the CT and mirror. The CT's loopback address points to itself.
+- **Proxy errors** — compare with `curl --noproxy '*' -sSI -o /dev/null -w '%{http_code}\n' "$base/model.pte"`.
+  When direct LAN access is intended and works, set
+  `ct_model_artifacts_use_proxy: false` for this CT. This affects all files
+  in the managed artifact list.
+- **Checksum verification failed** — verify the published bytes, revision
+  and Git LFS checkout. Check whether the server returned an HTML login page.
 
 ## Use a checkout already mounted on the CT
 
