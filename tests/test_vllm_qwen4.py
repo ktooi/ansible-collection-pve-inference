@@ -33,7 +33,7 @@ class Qwen4Tests(unittest.TestCase):
                              ct_runtime_common_venv=str(self.root),
                              ct_runtime_vllm_served_model_name_effective='{{ ct_runtime_vllm_served_model_name }}')
 
-    def play(self, tasks, success=True, **overrides):
+    def play(self, tasks, success=True, extra_vars_file=None, **overrides):
         play = self.root / 'test.yml'
         play.write_text(yaml.safe_dump([{
             'hosts': 'localhost', 'gather_facts': False,
@@ -41,8 +41,11 @@ class Qwen4Tests(unittest.TestCase):
             'tasks': tasks,
             'handlers': [{'name': 'Restart vllm', 'ansible.builtin.debug': {'msg': 'RESTART'}}],
         }]))
+        command = ['ansible-playbook', '-i', 'localhost,', '-c', 'local', str(play)]
+        if extra_vars_file:
+            command.extend(['-e', '@' + str(extra_vars_file)])
         result = subprocess.run(
-            ['ansible-playbook', '-i', 'localhost,', '-c', 'local', str(play)],
+            command,
             env=dict(os.environ, ANSIBLE_HOME=str(self.root / 'ansible'), ANSIBLE_NOCOLOR='1'),
             text=True, capture_output=True, timeout=60)
         output = result.stdout + result.stderr
@@ -51,13 +54,26 @@ class Qwen4Tests(unittest.TestCase):
 
     def test_nightly_pin_rejects_conflicts_before_installing(self):
         tasks = yaml.safe_load((ROLE / 'tasks/serving_settings.yml').read_text())
-        for key, value in [('nightly_commit', '../nightly'), ('version', '0.35.0'),
-                           ('backend', 'omni'), ('torch_package', 'torch==2.0'),
+        for key, value in [('nightly_commit', '../nightly'), ('backend', 'omni'),
                            ('check_ready', 'false'), ('check_model_len', 'true'), ('readiness_retries', 0),
                            ('qwen4_headroom_mib', -1), ('qwen4_headroom_mib', True)]:
             with self.subTest(key=key):
                 self.play(tasks, success=False, **{'ct_runtime_vllm_' + key: value})
         self.play(tasks, success=False, ct_runtime_vllm_check_model_len=True, ct_runtime_vllm_max_model_len='auto')
+
+    def test_nightly_profiles_clear_inherited_pins_and_report_explicit_conflicts(self):
+        tasks = yaml.safe_load((ROLE / 'tasks/serving_settings.yml').read_text())
+        pins = {'ct_runtime_vllm_version': '0.35.0', 'ct_runtime_vllm_torch_package': 'torch==2.0'}
+        for profile in EXAMPLES.glob('qwen4-*.yml'):
+            with self.subTest(profile=profile.name):
+                self.play(tasks, extra_vars_file=profile, **pins)
+        for overrides in [{key: value} for key, value in pins.items()] + [pins]:
+            with self.subTest(keys=list(overrides)):
+                output = self.play(tasks, success=False, **overrides)
+                self.assertIn('Set ' + ' and '.join(overrides) + ' to', output)
+                for value in overrides.values():
+                    self.assertNotIn(value, output)
+        self.play(tasks, ct_runtime_vllm_nightly_commit='', **pins)
 
     def test_nightly_resolves_one_exact_version_and_restarts_only_on_change(self):
         jobs = yaml.safe_load((ROLE / 'tasks/nightly.yml').read_text())

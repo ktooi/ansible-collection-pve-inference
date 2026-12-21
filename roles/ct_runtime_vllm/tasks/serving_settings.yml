@@ -30,7 +30,20 @@
     that:
       - ct_runtime_vllm_backend == 'core' and ct_runtime_vllm_device == 'cuda'
       - not ct_runtime_vllm_audio
-      - ct_runtime_vllm_version == '' and ct_runtime_vllm_torch_package == ''
       - ct_runtime_vllm_uv_version is string and ct_runtime_vllm_uv_version is match('^[0-9]+\.[0-9]+\.[0-9]+\Z')
-    fail_msg: Use a CUDA core nightly without audio, vLLM or torch version overrides. Pin uv with a three-part version.
+    fail_msg: Use the CUDA core backend without audio and pin uv with a three-part version for nightly builds.
+  when: ct_runtime_vllm_nightly_commit != ''
+
+- name: Check for package pins that conflict with the CUDA nightly
+  ansible.builtin.assert:
+    that:
+      - conflicting_pins | length == 0
+    fail_msg: >-
+      The CUDA nightly selects both vLLM and PyTorch.
+      Set {{ conflicting_pins | join(' and ') }} to "" in the nightly profile and pass it last with -e @file.
+      For a stable release, clear ct_runtime_vllm_nightly_commit instead.
+  vars:
+    conflicting_pins: >-
+      {{ (['ct_runtime_vllm_version'] if ct_runtime_vllm_version != '' else [])
+         + (['ct_runtime_vllm_torch_package'] if ct_runtime_vllm_torch_package != '' else []) }}
   when: ct_runtime_vllm_nightly_commit != ''

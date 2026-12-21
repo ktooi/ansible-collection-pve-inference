@@ -80,13 +80,29 @@ cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current
 ## Deploy
 
 Run from the collection root on the controller. Substitute your inventory
-and CT name. Keep any host-specific CUDA mount settings in inventory.
+and CT name. Keep any host-specific CUDA mount settings in inventory. Pass
+the Qwen4 profile after any other extra-vars files that pin packages.
 
 ```sh
 profile=examples/vllm/qwen4-35b-a3b-rtx3090-shared.yml
 ansible-playbook -i inventory/ playbooks/runtime_vllm.yml \
   --limit ct-qwen4 -e @"$profile"
 ```
+
+The nightly selects vLLM and its matching PyTorch build together. All
+three profiles clear `ct_runtime_vllm_version` and `ct_runtime_vllm_torch_package`
+for this run so stable package pins in inventory can stay in place.
+If you copied an older profile, add these lines or replace its existing pins.
+
+```yaml
+ct_runtime_vllm_version: ""
+ct_runtime_vllm_torch_package: ""
+```
+
+For a one-time retry, append
+`-e '{"ct_runtime_vllm_version":"","ct_runtime_vllm_torch_package":""}'`
+to the same command. Use quoted empty strings in YAML. A key with no value
+sets it to null and fails the nightly check.
 
 For a model already mirrored to the CT, use the matching checkpoint, e.g.
 `-e ct_runtime_vllm_model=/srv/models/Qwen4-35B-A3B-NVFP4` for the shared

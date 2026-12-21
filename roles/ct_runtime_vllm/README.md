@@ -25,7 +25,10 @@ IDs or a `qwen4` parser, the CUDA role checks model and parser registration
 and the visible GPU count before changing the service. The shared profile
 checks free VRAM on the first TP × PP visible GPUs when the service is
 inactive. After startup it verifies that `qwen4` advertises at least 256K
-tokens of context. Leave the nightly commit empty for the usual pip path.
+tokens of context. Pass the profile last with `-e @file` to clear inherited
+`ct_runtime_vllm_version` and `ct_runtime_vllm_torch_package` pins for this
+deployment. Custom nightly profiles must set both to `""` when overriding
+pins. Leave the nightly commit empty for the usual pip path.
 
 ### Tuning example
 ```yaml

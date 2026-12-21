@@ -7,6 +7,9 @@ ct_runtime_vllm_service_name: vllm-qwen4.service
 ct_runtime_vllm_env_file: /etc/default/vllm-qwen4
 ct_runtime_vllm_systemd_log_to_files: false
 ct_runtime_vllm_backend: core
+# The nightly selects both packages. Clear any pins inherited from inventory.
+ct_runtime_vllm_version: ""
+ct_runtime_vllm_torch_package: ""
 ct_runtime_vllm_nightly_commit: "d38ccb1d6155b331419cab05d31ef1028a550087"
 ct_runtime_vllm_model: RadixArk/Qwen4-35B-A3B-NVFP4
 ct_runtime_vllm_pass_served_model_name: true
