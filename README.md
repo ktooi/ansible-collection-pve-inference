@@ -414,6 +414,13 @@ Set at least one of the following in `group_vars/ct_targets.yml`:
 
 If both `ct_instance_password` and `ct_instance_pubkey` are set, you can use either method.
 
+If `pam_systemd.so` causes login delays on a Debian or Ubuntu CT, set
+`ct_runtime_common_disable_pam_systemd: true` in its host variables or in
+`inventory/group_vars/ct_targets.yml` for all affected CTs. The default is
+`false`. All runtime playbooks share this setting. For an existing CT, use
+[`playbooks/ct_pam_systemd.yml`](playbooks/ct_pam_systemd.yml) to apply it separately.
+Review the [login effects and rollback steps](roles/ct_runtime_common/README.md#optional-pam_systemd-workaround) first.
+
 ### Troubleshooting: `CT <vmid> already exists on node`
 
 For `state: present`, the role accepts an existing-CT error only after

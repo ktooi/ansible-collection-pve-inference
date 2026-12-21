@@ -8,6 +8,9 @@
 - name: Load OS/distribution specific variables
   ansible.builtin.import_tasks: variables.yml
 
+- name: Apply the CT login session setting
+  ansible.builtin.import_tasks: pam_systemd.yml
+
 - name: Install runtime common packages (Debian family)
   when: ansible_facts['os_family'] == 'Debian'
   block:

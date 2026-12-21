@@ -1,0 +1,4 @@
+---
+ct_runtime_common_pam_session_files:
+  Debian: /etc/pam.d/common-session
+  Ubuntu: /etc/pam.d/common-session

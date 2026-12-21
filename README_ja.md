@@ -380,6 +380,14 @@ ct_runtime_vllm_hf_token: "{{ vault_hf_token }}"
 
 `ct_instance_password` と `ct_instance_pubkey` を両方設定した場合、どちらの認証方式も利用できます。
 
+Debian・Ubuntu の CT で `pam_systemd.so` がログイン遅延の原因になっている場合は、
+対象の `host_vars` に `ct_runtime_common_disable_pam_systemd: true` を設定します。
+全ランタイム共通で、`ct_targets` 全体に適用する場合は `inventory/group_vars/ct_targets.yml` に指定します。
+既存 CT では [専用 Playbook](playbooks/ct_pam_systemd.yml) で PAM のみ変更できます。
+既定値の `false` に戻して再実行すると、Role がコメントアウトした行だけを復元します。
+新規ログイン時の `systemctl --user` などに影響するため、[適用手順](roles/ct_runtime_common/README.md#optional-pam_systemd-workaround)
+を確認し、今の接続を閉じる前に別の SSH 接続でログインを試してください。
+
 ### トラブルシューティング: `CT <vmid> already exists on node`
 
 `state: present` の既存 CT エラーは、SSH 接続先の `pct status <vmid>` でローカルの LXC CT の存在を確認できた場合のみ許容します。
