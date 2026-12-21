@@ -177,6 +177,10 @@ leave too little KV cache for 256K.
   Allow additional memory for the runtime and cache, and disk space for the
   whole checkpoint, Python environment and build caches. Weights can be
   unevenly distributed across GPUs.
+- Check the storage backing both the CT root and the model cache on the PVE
+  host before downloading weights. With LVM-thin, check the pool's data and
+  metadata usage. Guest `df` cannot show how many physical blocks other guests
+  have consumed. Allow room for partial downloads and concurrent writes.
 - The four-card configurations are experimental starting points. The
   [QSA indexer](https://github.com/vllm-project/vllm/blob/d38ccb1d6155b331419cab05d31ef1028a550087/vllm/models/qwen4_exp/nvidia/qsa_indexer.py)
   requires SM89 or newer for FP8. The RTX 3090 is SM86, so both profiles
@@ -256,3 +260,40 @@ curl -fsS http://127.0.0.1:8200/v1/chat/completions \
 For remote clients, tunnel the port with
 `ssh -N -L 18200:127.0.0.1:8200 ct-qwen4` and use
 `http://127.0.0.1:18200/v1` as the OpenAI base URL.
+
+## Read-only filesystem during startup
+
+If a retry fails to upload `AnsiballZ_uri.py` with `Read-only file system`,
+that attempt never reached `/health`. Pause deployment. In the CT, stop the
+Qwen4 service to suspend downloads and automatic restarts while investigating.
+
+```sh
+systemctl stop vllm-qwen4.service
+systemctl show vllm-qwen4.service -p ActiveState -p SubState
+findmnt -T /root/.ansible/tmp -o TARGET,SOURCE,FSTYPE,OPTIONS
+findmnt -T /opt/inference -o TARGET,SOURCE,FSTYPE,OPTIONS
+```
+
+Use the failing temporary path and the service's actual cache directory if
+different. Check the PVE host's backing storage and kernel log using the
+[CT storage recovery guide](../../docs/troubleshooting-ct-storage.md).
+Ext4 can report both `rw` and `emergency_ro`. Confirm filesystem health,
+available capacity and normal writes before rerunning `runtime_vllm.yml`,
+which starts the service again.
+
+Stopping a unit leaves it enabled at boot. If model downloads must stay
+paused across recovery, disable the unit before the first CT boot. After
+backing up the data, restoring storage capacity and checking the offline
+filesystem, use `pct mount VMID` on the PVE host while the CT is stopped.
+Check the printed mount path. For the default path, run the following
+with `VMID` set to the recovered CT number.
+
+```sh
+root="/var/lib/lxc/${VMID:?set VMID first}/rootfs"
+mountpoint -q "$root" && systemctl --root="$root" disable vllm-qwen4.service
+systemctl --root="$root" is-enabled vllm-qwen4.service
+pct unmount "$VMID"
+```
+
+Expect `disabled` (a nonzero exit status). Confirm the unmount succeeded
+before starting the CT. The playbook re-enables the unit on deployment.
