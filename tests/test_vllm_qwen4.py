@@ -113,13 +113,16 @@ log.write_text(json.dumps(sys.argv[1:]))
         for name in ['env', 'service']:
             tasks.append({'ansible.builtin.template': {
                 'src': str(ROLE / f'templates/vllm.{name}.j2'), 'dest': str(self.root / name)}})
-        for suffix, model, tp, indexer in [
-            ('', 'Qwen/Qwen4-35B-A3B', '4', 'bf16'),
-            ('-fp8', 'Qwen/Qwen4-35B-A3B-FP8', '1', 'fp8'),
-            ('-rtx3090-shared', 'RadixArk/Qwen4-35B-A3B-NVFP4', '4', 'bf16'),
+        for suffix, model, tp, indexer, local in [
+            ('', 'Qwen/Qwen4-35B-A3B', '4', 'bf16', False),
+            ('-fp8', 'Qwen/Qwen4-35B-A3B-FP8', '1', 'fp8', False),
+            ('-rtx3090-shared', 'RadixArk/Qwen4-35B-A3B-NVFP4', '4', 'bf16', False),
+            ('-rtx3090-shared', '/srv/models/Qwen4-35B-A3B-NVFP4', '4', 'bf16', True),
         ]:
             values = yaml.safe_load((EXAMPLES / f'qwen4-35b-a3b{suffix}.yml').read_text())
             values['ct_runtime_common_venv'] = str(self.root)
+            if local:
+                values.update(ct_runtime_vllm_model=model, qwen4_tokenizer_dir='/srv/models/Qwen4-35B-A3B-processor')
             self.play(tasks, **values)
             env = dict(line.split('=', 1) for line in (self.root / 'env').read_text().splitlines() if '=' in line)
             self.assertEqual(env['VLLM_ENGINE_READY_TIMEOUT_S'], '3600')
@@ -135,6 +138,17 @@ log.write_text(json.dumps(sys.argv[1:]))
             self.assertIn('--enable-prefix-caching', args)
             self.assertEqual('--language-model-only' in args, tp == '4')
             if suffix == '-rtx3090-shared':
+                self.assertEqual(args[args.index('--tokenizer-mode') + 1], 'hf')
+                self.assertEqual(args.count('--tokenizer'), 1)
+                tokenizer = args[args.index('--tokenizer') + 1]
+                if local:
+                    self.assertEqual(tokenizer, values['qwen4_tokenizer_dir'])
+                    self.assertNotIn('--tokenizer-revision', args)
+                    self.assertNotIn('huggingface/Qwen4-35B-A3B-processor', args)
+                else:
+                    self.assertEqual(tokenizer, 'huggingface/Qwen4-35B-A3B-processor')
+                    self.assertEqual(args[args.index('--tokenizer-revision') + 1],
+                                     '97188f0b9395837c8d11643d09670291a9634dea')
                 self.assertEqual(values['ct_runtime_vllm_qwen4_headroom_mib'], 1024)
                 self.assertTrue(values['ct_runtime_vllm_check_ready'])
                 self.assertTrue(values['ct_runtime_vllm_check_model_len'])
@@ -146,6 +160,9 @@ log.write_text(json.dumps(sys.argv[1:]))
                 self.assertIn('--enforce-eager', args)
                 self.assertNotIn('--trust-remote-code', args)
                 self.assertNotIn('--speculative_config', args)
+            else:
+                self.assertNotIn('--tokenizer', args)
+                self.assertNotIn('--tokenizer-mode', args)
 
     def test_preflight_checks_model_parsers_and_parallelism(self):
         script = str(ROLE / 'files/check_qwen4.py')

@@ -30,6 +30,10 @@ tokens of context. Pass the profile last with `-e @file` to clear inherited
 deployment. Custom nightly profiles must set both to `""` when overriding
 pins. Leave the nightly commit empty for the usual pip path.
 
+The shared RTX 3090 example uses a [separate, pinned HF tokenizer](../../examples/vllm/README.md#tokenizer-for-the-shared-rtx-3090-profile)
+with checkpoint Python disabled. In that profile, set `qwen4_tokenizer_dir`
+to use a local processor snapshot alongside the model weights.
+
 ### Tuning example
 ```yaml
 ct_runtime_vllm_model: "Qwen/Qwen3.5-27B"

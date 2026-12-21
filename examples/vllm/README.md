@@ -51,6 +51,44 @@ cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current
   `ct_runtime_vllm_gpu_memory_utilization`. Keep the per-card margin in mind.
   The profile does not automatically reduce the context length.
 
+## Tokenizer for the shared RTX 3090 profile
+
+The RadixArk checkpoint declares a custom `Qwen4Tokenizer`. On the pinned
+nightly, loading it with checkpoint Python disabled can fail with
+`Couldn't instantiate the backend tokenizer` even when both `sentencepiece`
+and `tiktoken` are installed. The shared profile uses
+[Hugging Face's Qwen4 processor](https://huggingface.co/huggingface/Qwen4-35B-A3B-processor/tree/97188f0b9395837c8d11643d09670291a9634dea)
+for the tokenizer and chat template. It leaves `--trust-remote-code` off.
+Keep `--tokenizer-mode hf` with the separate tokenizer so chat requests use
+its template. The reasoning and tool parsers still use `qwen4`.
+
+For an older copy of the shared profile, append these arguments to the
+existing `ct_runtime_vllm_extra_args` block and rerun the playbook.
+
+```text
+--tokenizer-mode hf
+--tokenizer huggingface/Qwen4-35B-A3B-processor
+--tokenizer-revision 97188f0b9395837c8d11643d09670291a9634dea
+```
+
+To mirror the processor, copy `tokenizer.json`, `tokenizer_config.json`,
+`chat_template.jinja` and `processor_config.json` from that revision into
+one directory readable by the service account. Review the template before
+using it. Keep the weights and processor in separate directories. Apply
+these overrides in the copied shared profile or pass them in a second
+extra-vars file **after** `-e @profile.yml`. The model ID in an extra-vars
+file takes precedence over an inventory path.
+
+```yaml
+ct_runtime_vllm_model: /srv/models/Qwen4-35B-A3B-NVFP4
+qwen4_tokenizer_dir: /srv/models/Qwen4-35B-A3B-processor
+```
+
+`qwen4_tokenizer_dir` is an optional variable in this example. Use an
+absolute CT path without spaces. It overrides the tokenizer source and
+omits the Hub revision flag. Setting only `ct_runtime_vllm_model` still
+leaves the tokenizer on the Hub. Verify a chat request after startup.
+
 ## When PyTorch sees only two of four GPUs
 
 The four-card profiles require four CUDA devices in the same CT (TP 4 ×
@@ -181,9 +219,10 @@ sets it to null and fails the nightly check.
 
 For a model already mirrored to the CT, use the matching checkpoint, e.g.
 `-e ct_runtime_vllm_model=/srv/models/Qwen4-35B-A3B-NVFP4` for the shared
-profile. The directory must be readable by the service user and include
-the actual weights, configuration, tokenizer, processor files and required
-code. Expand Git LFS pointers first.
+profile. See [the separate tokenizer settings](#tokenizer-for-the-shared-rtx-3090-profile)
+to mirror its processor too. The service user needs read access to the
+weights and configuration. Include the tokenizer, processor files and
+required code for the two official profiles. Expand Git LFS pointers first.
 The API model ID stays `qwen4`. To persist the profile, put the chosen vars
 in the CT's host vars and omit `-e @"$profile"` on future runs.
 

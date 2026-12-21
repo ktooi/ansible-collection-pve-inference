@@ -524,6 +524,13 @@ MIT
   を試せます。重みに約 72.7 GB の VRAM、N-gram テーブルに約 41 GB の RAM が必要です。
 - H100/H200 など 1 枚向けには [公式 FP8 構成](examples/vllm/qwen4-35b-a3b-fp8.yml) があります。
 
+共有 RTX 3090 用の設定例では、RadixArk の Python コードを実行せずに
+[Hugging Face の互換 tokenizer](examples/vllm/README.md#tokenizer-for-the-shared-rtx-3090-profile)
+を `--tokenizer-mode hf` で使います。以前の設定例で `Couldn't instantiate the backend tokenizer`
+が出た場合は `ct_runtime_vllm_extra_args` を更新してください。ローカルで使う場合は、
+重みのパスを `ct_runtime_vllm_model`、互換 tokenizer のディレクトリを
+`qwen4_tokenizer_dir` に指定します。
+
 4 枚構成で PyTorch が 2 枚しか認識しない場合は [GPU の確認手順](examples/vllm/README.md#when-pytorch-sees-only-two-of-four-gpus)
 を参照してください。PVE 側の CT 定義で `ct_instance_nvidia_gpus` を省略すると、自動パススルーの
 対象は GPU 0・1 に限られます。`/dev/nvidia2` などが存在しても、開く際に `EPERM` が出る場合は
