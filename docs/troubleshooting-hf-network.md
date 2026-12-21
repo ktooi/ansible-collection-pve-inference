@@ -29,13 +29,25 @@ not verify large-file transfers, Xet endpoints, or model integrity.
 
 ## Configure the demonstrated service workaround
 
-For an affected CT, add this to its runtime host variables:
+For an affected CT, set the host variable for its runtime. For Muse Inference,
+use the following setting before the initial package and model downloads.
+
+```yaml
+ct_runtime_muse_inference_resolver_options: single-request-reopen
+```
+
+The [Muse role](../roles/ct_runtime_muse_inference/README.md#dns-failures-and-refused-connections-during-pull)
+passes this value to pip, service-user probes, catalog pulls and the systemd
+service. It preserves existing GPU and Hub settings. A nonempty value takes
+precedence over `ct_runtime_muse_inference_environment.RES_OPTIONS`.
+
+For vLLM, use the corresponding vLLM setting.
 
 ```yaml
 ct_runtime_vllm_resolver_options: single-request-reopen
 ```
 
-The role writes `RES_OPTIONS=single-request-reopen` to its managed environment
+The vLLM role writes `RES_OPTIONS=single-request-reopen` to its managed environment
 file, `/etc/default/vllm` by default. The value is inherited by the service's
 glibc resolver. It does not change CT nameservers, global IPv6 settings, or the
 controller's resolver. Other programs outside this service may still need a DNS

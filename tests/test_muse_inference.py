@@ -119,6 +119,7 @@ selection.write_text(json.dumps(sys.argv[1:]))
         }]))
         env = os.environ.copy()
         env.pop('HF_HUB_DISABLE_XET', None)
+        env.pop('RES_OPTIONS', None)
         result = subprocess.run(
             ['ansible-playbook', '-i', 'localhost,', '-c', 'local', str(play)]
             + (['--check'] if check else []), capture_output=True, text=True, timeout=60,
@@ -135,6 +136,7 @@ selection.write_text(json.dumps(sys.argv[1:]))
                        dict(pip_timeout=0), dict(pip_retries=-1), dict(pip_resume_retries=True),
                        dict(pip_install_retries=-1), dict(pull_dns_retries=-1),
                        dict(pull_network_retries=-1), dict(pull_network_retries=True),
+                       dict(resolver_options=False), dict(resolver_options='single-request-reopen\nBAD=1'),
                        dict(pip_wheelhouse='https://invalid.example/wheels'),
                        dict(pip_wheelhouse='/opt/wheels/../untrusted'),
                        dict(dflash='false'), dict(variant='metal-int4-text'),
@@ -401,6 +403,28 @@ print('Successfully installed muse-inference-0.1.0rc7')
         for _, _, options, runtime in attempts:
             self.assertEqual(options, 'single-request-reopen')
             self.assertIsNone(runtime)
+
+    def test_resolver_override_preserves_gpu_and_applies_to_pip_both_pulls_and_service(self):
+        calls, errors = self.prepare_pip_fixture()
+        errors.write_text('')
+        self.pull_errors.write_text(json.dumps({'xet': XET_SEND_ERROR}))
+        environment = {'CUDA_VISIBLE_DEVICES': '2', 'MUSE_FIXTURE': 'runtime', 'RES_OPTIONS': 'attempts:2'}
+        options = dict(environment=environment, resolver_options=' single-request-reopen ')
+        self.play('settings', 'install_fixture', 'models', 'service', **options)
+        self.assertEqual(json.loads(calls.read_text())[2:], ['single-request-reopen', None])
+        self.assertEqual([json.loads(line)[1:3] for line in self.pull_log.read_text().splitlines()],
+                         [[None, 'single-request-reopen'], ['1', 'single-request-reopen']])
+        env_file = self.config / 'muse.env'
+        self.assertIn('CUDA_VISIBLE_DEVICES="2"', env_file.read_text())
+        self.assertIn('RES_OPTIONS="single-request-reopen"', env_file.read_text())
+        self.assertEqual(env_file.read_text().count('RES_OPTIONS='), 1)
+        self.assertIn('changed=0', self.play('settings', 'models', 'service', **options))
+
+        self.assertIn('RESTART MUSE', self.play('settings', 'service', environment=environment))
+        self.assertIn('RES_OPTIONS="attempts:2"', env_file.read_text())
+        del environment['RES_OPTIONS']
+        self.assertIn('RESTART MUSE', self.play('settings', 'service', environment=environment))
+        self.assertNotIn('RES_OPTIONS=', env_file.read_text())
 
     def test_local_wheelhouse_disables_index_and_requires_binary_dependencies(self):
         calls, errors = self.prepare_pip_fixture()

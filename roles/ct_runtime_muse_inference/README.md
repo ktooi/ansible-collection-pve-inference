@@ -76,17 +76,20 @@ done
 ```
 
 An HTTP response from the file host confirms connectivity to that host.
-If the second probe consistently resolves failures, add `RES_OPTIONS` alongside
-any GPU settings in your existing environment mapping.
+If the second probe consistently resolves failures, set this host variable
+on the affected CT.
 
 ```yaml
-ct_runtime_muse_inference_environment:
-  RES_OPTIONS: single-request-reopen
+ct_runtime_muse_inference_resolver_options: single-request-reopen
 ```
 
-This [glibc resolver option](../../docs/troubleshooting-hf-network.md) applies to
-the Muse probes, pull, service and pip. Only `RES_OPTIONS` from this mapping
-is passed to the privileged pip task. The role leaves CT-wide DNS settings
+You can also append `-e ct_runtime_muse_inference_resolver_options=single-request-reopen`
+to the playbook command to test it without replacing the GPU environment mapping.
+This [glibc resolver option](../../docs/troubleshooting-hf-network.md) applies
+to the Muse probes, both pull transports, the service and pip. A nonempty value
+overrides `ct_runtime_muse_inference_environment.RES_OPTIONS`. The empty default
+preserves any value in the mapping. Only `RES_OPTIONS` from the resulting
+environment is passed to the privileged pip task. CT-wide DNS settings stay
 unchanged. If both probes fail, check CT DNS, firewall and proxy settings.
 
 ### Install Python packages without CT access to PyPI
@@ -153,8 +156,9 @@ PY
 done
 ```
 
-If only the second request reliably prints a commit, use the `RES_OPTIONS`
-example above. If both fail to resolve, check the CT's DNS servers and routing.
+If only the second request reliably prints a commit, set
+`ct_runtime_muse_inference_resolver_options: single-request-reopen` on the CT's
+inventory host and rerun the playbook. If both fail to resolve, check the CT's DNS servers and routing.
 For a persistent refusal, check the configured proxy and outbound TCP 443
 from the CT to the Hub. The error alone cannot identify which system refused
 the connection. A successful metadata request still requires HTTPS access to
@@ -272,6 +276,7 @@ take precedence. No shell command or generic launcher argument string is evaluat
 | `hf_token` | empty | Optional Vault-backed HF_TOKEN for the pull command only. Omitted from files and masked in task output. |
 | `venv`, `config_dir` | `/opt/muse-inference/venv`, `/etc/muse-inference` | Keep these root-managed paths outside writable service directories. |
 | `environment` | `{}` | Single-line string values such as `CUDA_VISIBLE_DEVICES` or `LD_LIBRARY_PATH`. Keep secrets out. |
+| `resolver_options` | empty | Optional single-line glibc `RES_OPTIONS` override for pip, probes, pull and serve |
 | `require_nvidia_smi` | `true` | Require GPU inventory from `nvidia-smi -L`. CUDA driver initialization is always checked. |
 | `service_name` | `muse-inference.service` | systemd unit |
 | `systemd_restart`, `systemd_restart_sec` | `on-failure`, `5` | Restart policy (`on-failure`, `always`, or quoted `no`) and delay |

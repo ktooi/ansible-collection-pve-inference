@@ -2,6 +2,8 @@
 # CT host vars for the pinned CUDA wheel. Choose a GPU visible inside this CT.
 ct_runtime_muse_inference_model: glimmer_1_5
 ct_runtime_muse_inference_variant: cuda-int4-text-vision
+# Enable only if Hub connectivity improves with RES_OPTIONS=single-request-reopen.
+# ct_runtime_muse_inference_resolver_options: single-request-reopen
 ct_runtime_muse_inference_environment:
   CUDA_VISIBLE_DEVICES: "0"
 ct_runtime_muse_inference_bind_host: 127.0.0.1

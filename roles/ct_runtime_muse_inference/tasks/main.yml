@@ -71,8 +71,8 @@
       # Only share the resolver option with root's pip, never the full service environment.
       environment: >-
         {{ {'PIP_RESUME_RETRIES': ct_runtime_muse_inference_pip_resume_retries | string}
-           | combine({'RES_OPTIONS': ct_runtime_muse_inference_environment.RES_OPTIONS}
-                     if 'RES_OPTIONS' in ct_runtime_muse_inference_environment else {}) }}
+           | combine({'RES_OPTIONS': ct_runtime_muse_inference_env.RES_OPTIONS}
+                     if 'RES_OPTIONS' in ct_runtime_muse_inference_env else {}) }}
       register: ct_runtime_muse_inference_install
       retries: "{{ ct_runtime_muse_inference_pip_install_retries }}"
       until: >-

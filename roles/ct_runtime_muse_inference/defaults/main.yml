@@ -28,6 +28,8 @@ ct_runtime_muse_inference_hf_cache_dir: "{{ ct_runtime_muse_inference_home }}/hu
 ct_runtime_muse_inference_hf_token: ""
 # Keep existing inventory overrides, including zero, for the shared retry limit.
 ct_runtime_muse_inference_pull_network_retries: "{{ ct_runtime_muse_inference_pull_dns_retries | default(2) }}"
+# Optional glibc RES_OPTIONS for pip, the service user and the systemd service.
+ct_runtime_muse_inference_resolver_options: ""
 ct_runtime_muse_inference_environment: {}
 ct_runtime_muse_inference_require_nvidia_smi: true
 

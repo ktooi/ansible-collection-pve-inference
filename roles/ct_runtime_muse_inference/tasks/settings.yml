@@ -72,6 +72,13 @@
       - (ct_runtime_muse_inference_artifacts | ktooi.pve_inference.model_artifacts_validate | length) == ct_runtime_muse_inference_artifacts | length
   no_log: true
 
+- name: Check Muse glibc resolver options
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_muse_inference_resolver_options is string
+      - ct_runtime_muse_inference_resolver_options is not search('[\x00-\x1f\x7f]')
+    fail_msg: Set ct_runtime_muse_inference_resolver_options to a single line of glibc resolver options.
+
 - name: Keep cache selection and download credentials out of environment overrides
   ansible.builtin.assert:
     that:
@@ -84,7 +91,10 @@
 - name: Use the same selection and GPU visibility for preflight, pull and serve
   ansible.builtin.set_fact:
     ct_runtime_muse_inference_env: >-
-      {{ ct_runtime_muse_inference_environment | combine({
+      {{ ct_runtime_muse_inference_environment
+         | combine({'RES_OPTIONS': ct_runtime_muse_inference_resolver_options | trim}
+                   if ct_runtime_muse_inference_resolver_options | trim else {})
+         | combine({
           'HOME': ct_runtime_muse_inference_home,
           'XDG_DATA_HOME': ct_runtime_muse_inference_home ~ '/.local/share',
           'HF_HOME': ct_runtime_muse_inference_hf_cache_dir}) }}
