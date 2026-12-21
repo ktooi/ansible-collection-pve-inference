@@ -281,6 +281,12 @@ Ext4 can report both `rw` and `emergency_ro`. Confirm filesystem health,
 available capacity and normal writes before rerunning `runtime_vllm.yml`,
 which starts the service again.
 
+When checking a stopped, unmounted ext4 CT after restoring pool space,
+`pct fsck` runs with automatic repair. If it reports that **fsck** exited
+with code 1, ext4 corrected errors. Review the output and repeat the
+offline check once to confirm exit code 0. Investigate persistent errors
+before mounting the filesystem.
+
 Stopping a unit leaves it enabled at boot. If model downloads must stay
 paused across recovery, disable the unit before the first CT boot. After
 backing up the data, restoring storage capacity and checking the offline
@@ -297,3 +303,23 @@ pct unmount "$VMID"
 
 Expect `disabled` (a nonzero exit status). Confirm the unmount succeeded
 before starting the CT. The playbook re-enables the unit on deployment.
+
+### Check a Hub cache after I/O errors
+
+Filesystem repair cannot verify the contents of a model shard. After
+recovering the CT, run these checks as the service user with the same
+Hub cache and credentials. Set `REVISION` to the full commit of the
+affected snapshot. Both commands request Hub metadata and leave model
+downloads paused.
+
+```sh
+hf=/opt/inference/qwen4-venv/bin/hf
+repo=RadixArk/Qwen4-35B-A3B-NVFP4
+"$hf" cache verify "$repo" --revision "${REVISION:?set REVISION first}" --fail-on-missing-files
+"$hf" download "$repo" --revision "$REVISION" --include '*.safetensors' --dry-run
+```
+
+Check mismatches separately from files vLLM never requested, such as a
+README. A dry run can count a damaged shard as cached. Budget space for
+replacements as well as missing files. Hub clients can share blobs across
+repositories. Avoid deleting a shared blob by hand.
