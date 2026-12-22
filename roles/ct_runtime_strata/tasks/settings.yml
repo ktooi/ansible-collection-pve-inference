@@ -1,0 +1,47 @@
+---
+- name: Validate the Strata guest, service and build settings
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['architecture'] == 'x86_64'
+      - >-
+        (ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] | string in ['12', '13'])
+        or (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_major_version'] | string == '24')
+      - ct_runtime_strata_user is match('^[a-z_][a-z0-9_-]*\Z') and ct_runtime_strata_user != 'root'
+      - ct_runtime_strata_group is match('^[a-z_][a-z0-9_-]*\Z')
+      - ct_runtime_strata_service_name is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*[.]service\Z')
+      - ct_runtime_strata_served_model_name is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*\Z')
+      - ct_runtime_strata_build_jobs is integer and ct_runtime_strata_build_jobs > 0
+      - ct_runtime_strata_cuda_arch | string is match('^(75|80|86|89|90|120a?)\Z')
+      - ct_runtime_strata_ld_library_path is match('^/[a-zA-Z0-9_./+-]+(:/[a-zA-Z0-9_./+-]+)*\Z')
+    fail_msg: Use Debian 12/13 or Ubuntu 24 x86_64 with a non-root account and valid native build settings.
+
+- name: Require safe absolute paths for the unit and storage checks
+  ansible.builtin.assert:
+    that:
+      - item is string and item is match('^(/[a-zA-Z0-9_.+-]+)+\Z')
+      - "'.' not in item.split('/') and '..' not in item.split('/')"
+  loop: >-
+    {{ [ct_runtime_strata_home, ct_runtime_strata_model_mount, ct_runtime_strata_model_dir,
+        ct_runtime_strata_cuda_home, ct_runtime_strata_executable] }}
+
+- name: Validate the Nano context, GPU selection and HTTP settings
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_strata_model_dir.startswith(ct_runtime_strata_model_mount ~ '/')
+      - ct_runtime_strata_mirror_url is string
+      - not ct_runtime_strata_mirror_url or ct_runtime_strata_mirror_url is match('^https?://[^@/?#\s]+(/[^?#\s]*)?\Z')
+      - ct_runtime_strata_gpu_ids is sequence and ct_runtime_strata_gpu_ids is not string and ct_runtime_strata_gpu_ids is not mapping
+      - ct_runtime_strata_gpu_ids | length in [1, 2]
+      - ct_runtime_strata_gpu_ids | select('integer') | list == ct_runtime_strata_gpu_ids
+      - ct_runtime_strata_gpu_ids | min >= 0 and ct_runtime_strata_gpu_ids | unique | length == ct_runtime_strata_gpu_ids | length
+      - ct_runtime_strata_vram_reserve_gib is number and ct_runtime_strata_vram_reserve_gib is not boolean and 0 <= ct_runtime_strata_vram_reserve_gib <= 1024
+      - ct_runtime_strata_context is integer and 4096 <= ct_runtime_strata_context <= 1048576
+      - ct_runtime_strata_kv in ['bf16', 'q8_0', 'q4_0']
+      - ct_runtime_strata_mtp is boolean and ct_runtime_strata_test_generation is boolean
+      - ct_runtime_strata_bind_host is match('^([0-9]{1,3}[.]){3}[0-9]{1,3}\Z') and ct_runtime_strata_bind_host.split('.') | map('int') | max < 256
+      - ct_runtime_strata_port is integer and 1024 <= ct_runtime_strata_port <= 65535
+      - ct_runtime_strata_storage_reserve_gib is integer and ct_runtime_strata_storage_reserve_gib >= 0
+      - ct_runtime_strata_download_timeout is integer and ct_runtime_strata_download_timeout > 0
+      - ct_runtime_strata_readiness_retries is integer and ct_runtime_strata_readiness_retries > 0
+      - ct_runtime_strata_readiness_delay is integer and ct_runtime_strata_readiness_delay > 0
+    fail_msg: Use one or two distinct CUDA indices, a valid context, an IPv4 listener and a model directory below the dedicated mount.

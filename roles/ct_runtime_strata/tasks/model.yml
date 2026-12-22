@@ -1,0 +1,63 @@
+---
+- name: Download missing or damaged files from the configured mirror
+  when: ct_runtime_strata_storage.stdout | from_json | length > 0
+  block:
+    - name: Recheck the mount immediately before downloading
+      ansible.builtin.command:
+        argv: [mountpoint, -q, "{{ ct_runtime_strata_model_mount }}"]
+      changed_when: false
+
+    - name: Initialize the per-host download list
+      ansible.builtin.set_fact:
+        ct_runtime_strata_downloads: []
+
+    - name: Build a checksum-pinned list from the Nano manifest
+      ansible.builtin.set_fact:
+        ct_runtime_strata_downloads: >-
+          {{ ct_runtime_strata_downloads + [{
+            'url': ct_runtime_strata_mirror_url.rstrip('/') ~ '/' ~ item.name,
+            'dest': ct_runtime_strata_model_dir ~ '/' ~ item.name,
+            'checksum': 'sha256:' ~ item.sha256
+          }] }}
+      loop: "{{ ct_runtime_strata_files }}"
+      when: item.name in ct_runtime_strata_storage.stdout | from_json
+      no_log: true
+
+    - name: Stage the snapshot as read-only data for the service
+      vars:
+        ct_model_artifacts: "{{ ct_runtime_strata_downloads }}"
+        ct_model_artifacts_owner: root
+        ct_model_artifacts_group: root
+        ct_model_artifacts_use_proxy: false
+        ct_model_artifacts_timeout: "{{ ct_runtime_strata_download_timeout }}"
+        ct_model_artifacts_notify: [Restart Strata Nano]
+      block:
+        - name: Reject global artifact overrides that redirect Strata downloads
+          ansible.builtin.assert:
+            that:
+              - ct_model_artifacts == ct_runtime_strata_downloads
+              - ct_model_artifacts_owner == 'root' and ct_model_artifacts_group == 'root'
+              - ct_model_artifacts_notify == ['Restart Strata Nano']
+          no_log: true
+
+        - name: Fetch and verify the pending files
+          ansible.builtin.include_role:
+            name: ktooi.pve_inference.ct_model_artifacts
+
+- name: Inspect the staged files as the service user
+  become: true
+  become_user: "{{ ct_runtime_strata_user }}"
+  environment:
+    LD_LIBRARY_PATH: "{{ ct_runtime_strata_ld_library_path }}"
+  block:
+    - name: Check that the Tekken tokenizer is readable
+      ansible.builtin.command:
+        argv: [test, -r, "{{ ct_runtime_strata_model_dir }}/tekken.json"]
+      changed_when: false
+
+    - name: Require the native engine to parse the four safetensors shard headers
+      ansible.builtin.command:
+        argv: ["{{ ct_runtime_strata_executable }}", --model, "{{ ct_runtime_strata_model_dir }}", --info]
+      changed_when: false
+      register: ct_runtime_strata_info
+      failed_when: ct_runtime_strata_info.rc != 0 or 'Safetensors (4 shard(s)' not in ct_runtime_strata_info.stdout

@@ -58,6 +58,11 @@ flowchart TD
     Q --> H2[role: ct_model_artifacts]
     Q --> R[(Muse Inference systemd service)]
 
+    S[playbooks/runtime_strata.yml] --> T[role: ct_runtime_strata]
+    T --> G
+    T --> H2
+    T --> U[(Strata Nano systemd service)]
+
     I[playbooks/validate.yml] --> J[role: ct_validate]
 
     C --> K[(PVE host GPU ready)]
@@ -481,6 +486,7 @@ Role 詳細:
 - [`roles/ct_runtime_launcher_common/README.md`](roles/ct_runtime_launcher_common/README.md)
 - [`roles/ct_runtime_vllm/README.md`](roles/ct_runtime_vllm/README.md)
 - [`roles/ct_runtime_muse_inference/README.md`](roles/ct_runtime_muse_inference/README.md)
+- [`roles/ct_runtime_strata/README.md`](roles/ct_runtime_strata/README.md)
 - [`roles/ct_runtime_sdcpp/README.md`](roles/ct_runtime_sdcpp/README.md)
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
 - [`roles/ct_runtime_tgi/README.md`](roles/ct_runtime_tgi/README.md)
@@ -496,6 +502,7 @@ Role 詳細:
 - `playbooks/ct_create.yml`
 - `playbooks/runtime_vllm.yml`
 - `playbooks/runtime_muse_inference.yml`
+- `playbooks/runtime_strata.yml`
 - `playbooks/runtime_sdcpp.yml`
 - `playbooks/runtime_sglang.yml`
 - `playbooks/runtime_tgi.yml`
@@ -517,6 +524,13 @@ vLLM-Omni による画像/動画生成を選択できます。最新版の更新
 
 STT 用と画像生成用の CT で同じホスト GPU を共有する構成は、
 [共有 GPU のデプロイ例](examples/shared-nvidia/README.md)を参照してください。
+
+## Strata
+
+[Strata Role](roles/ct_runtime_strata/README.md) は Mistral 公式の NemoChonk Nano
+MXFP4 を CUDA GPU 1〜2 枚で配信します。[512K 設定例](examples/strata/nemochonk-nano-512k.yml)
+のミラー URL と専用マウントを指定してください。初回取得では CT と PVE の物理ストレージの
+両方で 64 GiB 以上の空きが必要です。実機での検証は未完了です。
 
 ## Muse Inference
 

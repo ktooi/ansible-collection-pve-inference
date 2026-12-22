@@ -60,6 +60,11 @@ flowchart TD
     Q --> H2[role: ct_model_artifacts]
     Q --> R[(Muse Inference systemd service)]
 
+    S[playbooks/runtime_strata.yml] --> T[role: ct_runtime_strata]
+    T --> G
+    T --> H2
+    T --> U[(Strata Nano systemd service)]
+
     I[playbooks/validate.yml] --> J[role: ct_validate]
 
     C --> K[(PVE host GPU ready)]
@@ -520,6 +525,7 @@ Detailed role docs:
 - [`roles/ct_runtime_launcher_common/README.md`](roles/ct_runtime_launcher_common/README.md)
 - [`roles/ct_runtime_vllm/README.md`](roles/ct_runtime_vllm/README.md)
 - [`roles/ct_runtime_muse_inference/README.md`](roles/ct_runtime_muse_inference/README.md)
+- [`roles/ct_runtime_strata/README.md`](roles/ct_runtime_strata/README.md)
 - [`roles/ct_runtime_sdcpp/README.md`](roles/ct_runtime_sdcpp/README.md)
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
 - [`roles/ct_runtime_tgi/README.md`](roles/ct_runtime_tgi/README.md)
@@ -535,6 +541,7 @@ Detailed role docs:
 - `playbooks/ct_create.yml`
 - `playbooks/runtime_vllm.yml`
 - `playbooks/runtime_muse_inference.yml`
+- `playbooks/runtime_strata.yml`
 - `playbooks/runtime_sdcpp.yml`
 - `playbooks/runtime_sglang.yml`
 - `playbooks/runtime_tgi.yml`
@@ -557,6 +564,14 @@ Image/video generation requires Omni and a compatible GPU, Python, and CUDA envi
 
 For separate STT and image CTs sharing the same host GPUs, see
 [the shared-GPU deployment example](examples/shared-nvidia/README.md).
+
+## Strata
+
+The [Strata role](roles/ct_runtime_strata/README.md) serves the official Mistral
+NemoChonk Nano MXFP4 snapshot on one or two CUDA GPUs. Set the mirror URL and
+dedicated mount in the [512K example](examples/strata/nemochonk-nano-512k.yml).
+Allow at least 64 GiB of free space on both the mount and backing pool for the
+first download. GPU deployment validation is pending.
 
 ## Muse Inference
 

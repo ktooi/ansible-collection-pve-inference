@@ -1,0 +1,30 @@
+[Unit]
+Description=Strata NemoChonk Nano OpenAI server
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ ct_runtime_strata_model_dir }}
+ConditionPathIsMountPoint={{ ct_runtime_strata_model_mount }}
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User={{ ct_runtime_strata_user }}
+Group={{ ct_runtime_strata_group }}
+WorkingDirectory={{ ct_runtime_strata_home }}
+Environment="LD_LIBRARY_PATH={{ ct_runtime_strata_ld_library_path }}"
+ExecStart={{ ct_runtime_strata_executable }} \
+  --model {{ ct_runtime_strata_model_dir }} --served-model-name {{ ct_runtime_strata_served_model_name }} \
+  --gpus {{ ct_runtime_strata_gpu_ids | length }} --gpu-ids {{ ct_runtime_strata_gpu_ids | join(',') }} \
+  --ctx {{ ct_runtime_strata_context }} --kv {{ ct_runtime_strata_kv }} --elastic 1 --kv-init {{ ct_runtime_strata_context }} \
+  --vram-reserve-gb {{ ct_runtime_strata_vram_reserve_gib }} --expert-profile off \
+  --mtp {{ ct_runtime_strata_mtp | int }} --mtp-depth 2 --mtp-adaptive 1 \
+  --host {{ ct_runtime_strata_bind_host }} --port {{ ct_runtime_strata_port }}
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=120
+NoNewPrivileges=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

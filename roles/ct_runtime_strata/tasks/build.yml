@@ -1,0 +1,57 @@
+---
+- name: Check for a completed build with the selected source and CUDA settings
+  ansible.builtin.stat:
+    path: "{{ ct_runtime_strata_executable }}"
+    get_checksum: false
+  register: ct_runtime_strata_built
+
+- name: Build native Strata when the compiled server is absent
+  when: not ct_runtime_strata_built.stat.executable | default(false)
+  block:
+    - name: Inspect the provisioned CUDA toolkit
+      ansible.builtin.stat:
+        path: "{{ ct_runtime_strata_cuda_home }}/bin/nvcc"
+        get_checksum: false
+        follow: true
+      register: ct_runtime_strata_nvcc
+
+    - name: Require a CUDA development toolkit in the CT
+      ansible.builtin.assert:
+        that: ct_runtime_strata_nvcc.stat.executable | default(false)
+        fail_msg: >-
+          Mount or install a toolkit containing nvcc and cuBLAS under {{ ct_runtime_strata_cuda_home }},
+          or set ct_runtime_strata_binary to an existing native HTTP server.
+
+    - name: Fetch the Strata release without submodules or model files
+      ansible.builtin.git:
+        repo: https://github.com/Niko1221/Strata.git
+        dest: "{{ ct_runtime_strata_home }}/source"
+        version: "{{ ct_runtime_strata_tag }}"
+        recursive: false
+        depth: 1
+        single_branch: true
+      register: ct_runtime_strata_source
+
+    - name: Verify the release commit before running its build
+      ansible.builtin.assert:
+        that: ct_runtime_strata_source.after == ct_runtime_strata_revision
+
+    - name: Configure the native CUDA target
+      ansible.builtin.command:
+        argv:
+          - cmake
+          - -S
+          - "{{ ct_runtime_strata_home }}/source/engine/src/nemochonk"
+          - -B
+          - "{{ ct_runtime_strata_build_dir }}"
+          - -G
+          - Ninja
+          - -DCMAKE_BUILD_TYPE=Release
+          - "-DCMAKE_CUDA_ARCHITECTURES={{ ct_runtime_strata_cuda_arch }}"
+          - "-DCMAKE_CUDA_COMPILER={{ ct_runtime_strata_cuda_home }}/bin/nvcc"
+          - "-DCUDAToolkit_ROOT={{ ct_runtime_strata_cuda_home }}"
+
+    - name: Compile only the native HTTP server
+      ansible.builtin.command:
+        argv: [cmake, --build, "{{ ct_runtime_strata_build_dir }}", --target, strata-nemochonk, --parallel, "{{ ct_runtime_strata_build_jobs }}"]
+      notify: Restart Strata Nano

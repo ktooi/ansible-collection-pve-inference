@@ -1,0 +1,34 @@
+---
+# tools/packaging/nemochonk/build.py normally ships ncx under the same executable name.
+ct_runtime_strata_tag: v0.2.37
+ct_runtime_strata_revision: 7c98495a367b22cd968bb46f0a474058dbaf377b
+ct_runtime_strata_packages: [acl, sudo, ca-certificates, python3, util-linux]
+ct_runtime_strata_build_packages: [build-essential, git, cmake, ninja-build]
+ct_runtime_strata_build_dir: >-
+  {{ ct_runtime_strata_home }}/build-{{ ct_runtime_strata_revision }}-{{ ct_runtime_strata_cuda_arch }}-{{ (ct_runtime_strata_cuda_home | hash('sha256'))[:10] }}
+ct_runtime_strata_executable: "{{ ct_runtime_strata_binary or ct_runtime_strata_build_dir ~ '/strata-nemochonk' }}"
+ct_runtime_strata_probe_host: "{{ '127.0.0.1' if ct_runtime_strata_bind_host == '0.0.0.0' else ct_runtime_strata_bind_host }}"
+ct_runtime_strata_api: "http://{{ ct_runtime_strata_probe_host }}:{{ ct_runtime_strata_port }}"
+# https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/tree/001e8a39c5a0559a4da5683056bcc5547f0a2a18
+ct_runtime_strata_files:
+  - name: consolidated-00001-of-00004.safetensors
+    size: 19998636842
+    sha256: f7a6ffbcbe96242076b318ede8d13e9e38564722a32408d8518a8120ba25ba3e
+  - name: consolidated-00002-of-00004.safetensors
+    size: 19978548978
+    sha256: 6b7d762f3d42c0814af95b8072eeb80cf6fdf84bce5a11872cc76d8d7b5f156e
+  - name: consolidated-00003-of-00004.safetensors
+    size: 19998712196
+    sha256: c223213ae9037270e62d21d140c9df7dea0811c7f7cd5586b2cb1eeb59e3e1c5
+  - name: consolidated-00004-of-00004.safetensors
+    size: 3314684526
+    sha256: 259048d286b6ba23b26c9664336be73976a7d9f296ac975420152c9a26b5bf54
+  - name: consolidated.safetensors.index.json
+    size: 5169469
+    sha256: 9e0350894488e0523c593261ce9a952fb89ef2c8b086ad75cba7943c848bd36c
+  - name: params.json
+    size: 3908
+    sha256: 71eac6d54e6636845b090254b840e7950992e0be5ff4a0fe0ef5e8fa03b4a297
+  - name: tekken.json
+    size: 33528416
+    sha256: 27aeaa4a09f008272de4fb4636d39e11822ac0fe6b6c7431344a191d8f1bb70c

@@ -1,0 +1,218 @@
+"""Exercise the Strata role with a local mirror and a stand-in HTTP engine."""
+
+import hashlib
+import http.server
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ROLE = ROOT / "roles/ct_runtime_strata"
+STORAGE = runpy.run_path(str(ROLE / "files/check_storage.py"))
+MANIFEST = yaml.safe_load((ROLE / "vars/main.yml").read_text())["ct_runtime_strata_files"]
+
+
+class StorageTests(unittest.TestCase):
+    def test_snapshot(self):
+        self.assertEqual(len(MANIFEST), 7)
+        self.assertEqual(sum(f["size"] for f in MANIFEST), 63329284335)
+        for entry in MANIFEST:
+            self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
+
+    def test_reject_unmounted_and_short_on_space(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mount = Path(tmp)
+            model = mount / "nano"
+            with self.assertRaisesRegex(SystemExit, "separate filesystem"):
+                STORAGE["plan"](mount, model, MANIFEST, 0)
+            with patch.dict(STORAGE["plan"].__globals__, verify_mount=lambda *_: None):
+                with self.assertRaisesRegex(SystemExit, "including reserve"):
+                    STORAGE["plan"](mount, model, MANIFEST, 10**9)
+                model.mkdir()
+                (model / "bad.gguf").touch()
+                with self.assertRaisesRegex(SystemExit, "Unexpected model"):
+                    STORAGE["plan"](mount, model, MANIFEST, 0)
+            self.assertFalse((model / "params.json").exists())
+
+
+class StrataTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="strata-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        collection = self.root / "collections/ansible_collections/ktooi/pve_inference"
+        role = collection / "roles/ct_runtime_strata"
+        shutil.copytree(ROLE, role)
+        (collection / "plugins").symlink_to(ROOT / "plugins")
+        common = collection / "roles/ct_runtime_common/tasks"
+        common.mkdir(parents=True)
+        (common / "main.yml").write_text("[]\n")
+        # Avoid privileged operations in the disposable copy, retaining actual file and HTTP tasks.
+        self.mount = self.root / "models"
+        self.mount.mkdir()
+        self.model = self.mount / "nano"
+        self.unit = self.root / "strata.service"
+        self.engine = self.root / "strata-nemochonk"
+        self.engine.write_text("""#!/bin/sh
+case "$1" in
+  --help) echo 'safetensors --kv-init --served-model-name' >&2 ;;
+  --model) test "$3" = --info && echo 'format: Safetensors (4 shard(s), 42 tensors)' ;;
+  *) exit 2 ;;
+esac
+""")
+        self.engine.chmod(0o755)
+        (role / "files/check_cuda.py").write_text("import sys\nassert sys.argv[1:] == ['0', '1']\n")
+        storage = role / "files/check_storage.py"
+        storage.write_text(storage.read_text().replace("    verify_mount(mount, model)", "    assert mount.is_dir()"))
+        model = role / "tasks/model.yml"
+        model.write_text(model.read_text().replace("[mountpoint, -q,", "[test, -d,"))
+        artifacts = collection / "roles/ct_model_artifacts"
+        shutil.copytree(ROOT / "roles/ct_model_artifacts", artifacts)
+        tasks = artifacts / "tasks/main.yml"
+        tasks.write_text("\n".join(line for line in tasks.read_text().splitlines()
+                                   if not line.strip().startswith(("owner:", "group:"))))
+        service = role / "tasks/service.yml"
+        steps = yaml.safe_load(service.read_text())
+        template = steps[0]["ansible.builtin.template"]
+        template.update(dest=str(self.unit))
+        del template["owner"], template["group"]
+        service.write_text(yaml.safe_dump([s for s in steps if "ansible.builtin.systemd_service" not in s]))
+        (role / "handlers/main.yml").write_text(
+            "- name: Restart Strata Nano\n  ansible.builtin.debug: {msg: 'restart requested'}\n")
+
+        self.files = {f["name"]: f["name"].encode() for f in MANIFEST}
+        self.gets = []
+        self.posts = []
+        fixture = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def respond(self, data):
+                payload = data if isinstance(data, bytes) else json.dumps(data).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream" if isinstance(data, bytes) else "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def do_GET(self):
+                if self.path == "/health":
+                    self.respond(dict(status="ok", arch="nemochonk", model="nemochonk-nano",
+                                      max_ctx=524288, gpus=2, mtp=False))
+                elif self.path == "/v1/models":
+                    self.respond({"data": [{"id": "nemochonk-nano"}]})
+                else:
+                    fixture.gets.append(self.path)
+                    self.respond(fixture.files[self.path.lstrip("/")])
+
+            def do_POST(self):
+                fixture.posts.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                self.respond({"choices": [{"message": {"content": "OK"}}]})
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_port
+        self.values = yaml.safe_load((ROOT / "examples/strata/nemochonk-nano-512k.yml").read_text())
+        self.values.update(
+            ansible_python_interpreter=sys.executable, ansible_become=False,
+            ansible_facts=dict(distribution="Debian", distribution_major_version="13", architecture="x86_64"),
+            ct_runtime_strata_files=[dict(name=k, size=len(v), sha256=hashlib.sha256(v).hexdigest())
+                                     for k, v in self.files.items()],
+            ct_runtime_strata_binary=str(self.engine), ct_runtime_strata_port=port,
+            ct_runtime_strata_home=str(self.root), ct_runtime_strata_model_mount=str(self.mount),
+            ct_runtime_strata_model_dir=str(self.model), ct_runtime_strata_storage_reserve_gib=0,
+            ct_runtime_strata_mirror_url=f"http://127.0.0.1:{port}/", ct_runtime_strata_readiness_retries=1,
+        )
+
+    def play(self, success=True):
+        playbook = self.root / "play.yml"
+        playbook.write_text("- hosts: localhost\n  gather_facts: false\n  roles: [ktooi.pve_inference.ct_runtime_strata]\n")
+        result = subprocess.run(
+            ["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook), "-e", json.dumps(self.values)],
+            text=True, capture_output=True, timeout=90,
+            env=dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_HOME=str(self.root / "ansible"),
+                     ANSIBLE_COLLECTIONS_PATH=str(self.root / "collections")))
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode == 0, success, output)
+        return output
+
+    def test_repair_and_reuse_mirror(self):
+        self.model.mkdir()
+        for name, content in self.files.items():
+            (self.model / name).write_bytes(content)
+        (self.model / "tekken.json").unlink()
+        (self.model / "params.json").write_bytes(b"x" * len(self.files["params.json"]))
+        self.assertIn("restart requested", self.play())
+        self.assertCountEqual(self.gets, ["/tekken.json", "/params.json"])
+        self.assertEqual(self.posts[0][0], "/v1/chat/completions")
+        self.assertEqual(self.posts[0][1]["model"], "nemochonk-nano")
+        unit = self.unit.read_text()
+        self.assertIn("--gpus 2 --gpu-ids 0,1", unit)
+        self.assertIn("--ctx 524288 --kv q8_0 --elastic 1 --kv-init 524288", unit)
+        self.assertIn("ConditionPathIsMountPoint=" + str(self.mount), unit)
+        self.gets.clear()
+        self.values["ct_runtime_strata_mirror_url"] = ""
+        output = self.play()
+        self.assertIn("changed=0", output)
+        self.assertNotIn("restart requested", output)
+        self.assertFalse(self.gets)
+
+    def test_fail_before_download(self):
+        self.values["ct_runtime_strata_gpu_ids"] = [0, 0]
+        self.assertIn("distinct CUDA indices", self.play(False))
+        self.values["ct_runtime_strata_gpu_ids"] = [0, 1]
+        self.engine.write_text("#!/bin/sh\necho 'ncx runtime'\n")
+        self.assertIn("Pack-only ncx", self.play(False))
+        self.assertFalse(self.gets)
+        self.assertFalse(self.unit.exists())
+
+    @unittest.skipUnless(shutil.which("cmake") and shutil.which("ninja") and shutil.which("git"),
+                         "requires Git, CMake and Ninja")
+    def test_build_native_target_from_checked_tag(self):
+        upstream = self.root / "upstream"
+        source = upstream / "engine/src/nemochonk"
+        source.mkdir(parents=True)
+        shutil.copy(self.engine, source / "stub")
+        (source / "CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.18)
+project(nano NONE)
+if(NOT CMAKE_CUDA_ARCHITECTURES STREQUAL "86")
+  message(FATAL_ERROR "Expected Ampere")
+endif()
+add_custom_target(strata-nemochonk
+  COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/stub ${CMAKE_BINARY_DIR}/strata-nemochonk)
+""")
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=fixture", "-c", "user.email=test@example.org",
+                                            *args], cwd=upstream, text=True).strip()
+
+        git("init", "-q")
+        git("add", ".")
+        git("commit", "-qm", "test target")
+        git("tag", "v0.2.37")
+        build = self.root / "collections/ansible_collections/ktooi/pve_inference/roles/ct_runtime_strata/tasks/build.yml"
+        build.write_text(build.read_text().replace("https://github.com/Niko1221/Strata.git", upstream.as_uri()))
+        (self.root / "bin").mkdir()
+        (self.root / "bin/nvcc").symlink_to(self.engine)
+        self.values.update(ct_runtime_strata_binary="", ct_runtime_strata_cuda_home=str(self.root),
+                           ct_runtime_strata_revision=git("rev-parse", "HEAD"))
+        self.assertIn("restart requested", self.play())
+        self.assertEqual(len(self.gets), 7)
+        self.assertIn("ExecStart=" + str(self.root / "build-"), self.unit.read_text())
+        self.assertIn("changed=0", self.play())
+        self.assertEqual(len(self.gets), 7)
