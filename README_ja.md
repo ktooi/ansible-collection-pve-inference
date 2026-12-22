@@ -66,6 +66,10 @@ flowchart TD
     G2 --> M2[(shared launcher vars)]
     H --> N[(vLLM systemd service)]
     J --> O[(Validation result)]
+    ChonkPlay[playbooks/runtime_chonkcpp.yml] --> Chonk[role: ct_runtime_chonkcpp]
+    Chonk --> G
+    Chonk --> H2
+    Chonk --> ChonkSvc[(chonk.cpp systemd service)]
 ```
 
 ---
@@ -485,6 +489,7 @@ Role 詳細:
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
 - [`roles/ct_runtime_tgi/README.md`](roles/ct_runtime_tgi/README.md)
 - [`roles/ct_runtime_ollama/README.md`](roles/ct_runtime_ollama/README.md)
+- [`roles/ct_runtime_chonkcpp/README.md`](roles/ct_runtime_chonkcpp/README.md)
 - [`roles/ct_validate/README.md`](roles/ct_validate/README.md)
 
 ---
@@ -500,6 +505,7 @@ Role 詳細:
 - `playbooks/runtime_sglang.yml`
 - `playbooks/runtime_tgi.yml`
 - `playbooks/runtime_ollama.yml`
+- `playbooks/runtime_chonkcpp.yml`
 - `playbooks/validate.yml`
 
 ---
@@ -574,3 +580,11 @@ LXC の制限によっては、実行前の mount namespace 作成が `226/NAMES
 [ADR-006](adr/adr-006-sdcpp-runtime.md) は、CUDA build、モデルの生成・編集、GPU ごとの
 メモリ使用量、LLM との同居、再実行・復旧の結果を記録するまで Proposed として扱います。
 ローカルのコード検査と実機試験の結果を区別します。
+
+## chonk.cpp
+
+[chonk.cpp Role](roles/ct_runtime_chonkcpp/README.md) は NVIDIA GPU 1 枚とホスト RAM を使い、
+NemoChonk Nano の GGUF を OpenAI 互換 API で配信します。
+[512K の設定例](examples/chonkcpp/nemochonk-nano-512k.yml) は V3sr が変換した
+Q8_0-MXFP4 を使用します。Mistral 公式の safetensors は直接読み込めません。
+専用マウントと PVE 側の空き容量を確認してください。GPU 実機での検証は未完了です。

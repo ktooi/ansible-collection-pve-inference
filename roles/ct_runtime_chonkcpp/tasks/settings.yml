@@ -1,0 +1,69 @@
+---
+- name: Require a supported chonk.cpp CUDA bundle platform
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['architecture'] == 'x86_64'
+      - >-
+        (ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] | string == '13')
+        or (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_major_version'] | string == '24')
+    fail_msg: The Linux x64 CUDA release targets Debian 13 or Ubuntu 24.04 on x86-64.
+
+- name: Validate service identity and paths
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_chonkcpp_user is match('^[a-z_][a-z0-9_-]*\Z') and ct_runtime_chonkcpp_user != 'root'
+      - ct_runtime_chonkcpp_group is match('^[a-z_][a-z0-9_-]*\Z')
+      - ct_runtime_chonkcpp_service_name is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*[.]service\Z')
+      - ct_runtime_chonkcpp_served_model_name is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*\Z')
+      - ct_runtime_chonkcpp_model_dir.startswith(ct_runtime_chonkcpp_model_mount ~ '/')
+      - ct_runtime_chonkcpp_install_dir != ct_runtime_chonkcpp_home
+      - not ct_runtime_chonkcpp_install_dir.startswith(ct_runtime_chonkcpp_home ~ '/')
+      - ct_runtime_chonkcpp_archive_url is match('^https?://[^@/?#\s]+(/[^?#\s]*)?\Z')
+      - ct_runtime_chonkcpp_mirror_url is string
+      - not ct_runtime_chonkcpp_mirror_url or ct_runtime_chonkcpp_mirror_url is match('^https?://[^@/?#\s]+(/[^?#\s]*)?\Z')
+    fail_msg: Use a dedicated service account, a separate root-owned installation, a model directory below the mount and plain HTTP(S) URLs.
+
+- name: Require absolute paths that are safe as single systemd arguments
+  ansible.builtin.assert:
+    that:
+      - item is string and item is match('^(/[a-zA-Z0-9_.+-]+)+\Z')
+      - "'.' not in item.split('/') and '..' not in item.split('/')"
+  loop: >-
+    {{ [ct_runtime_chonkcpp_home, ct_runtime_chonkcpp_model_mount, ct_runtime_chonkcpp_model_dir,
+        ct_runtime_chonkcpp_install_dir] + ct_runtime_chonkcpp_driver_library_path.split(':') }}
+
+- name: Validate a single optional API key without logging it
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_chonkcpp_api_key is string
+      - ct_runtime_chonkcpp_api_key == '' or ct_runtime_chonkcpp_api_key is match('^[A-Za-z0-9._~-]+\Z')
+  no_log: true
+
+- name: Check single GPU, context and server options
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_chonkcpp_gpu_index is integer and ct_runtime_chonkcpp_gpu_index >= 0
+      - ct_runtime_chonkcpp_vram_tier in ['12GB', '16GB', '24GB', '32GB', '48GB']
+      - ct_runtime_chonkcpp_context is integer and 512 <= ct_runtime_chonkcpp_context <= 1048576
+      - ct_runtime_chonkcpp_parallel is integer and 1 <= ct_runtime_chonkcpp_parallel <= 32
+      - ct_runtime_chonkcpp_context >= 512 * ct_runtime_chonkcpp_parallel
+      - ct_runtime_chonkcpp_ubatch is integer and 1 <= ct_runtime_chonkcpp_ubatch <= ct_runtime_chonkcpp_context
+      - ct_runtime_chonkcpp_cache_mib is integer and ct_runtime_chonkcpp_cache_mib >= 0
+      - ct_runtime_chonkcpp_mtp is boolean and ct_runtime_chonkcpp_test_generation is boolean
+      - ct_runtime_chonkcpp_bind_host is match('^([0-9]{1,3}[.]){3}[0-9]{1,3}\Z') and ct_runtime_chonkcpp_bind_host.split('.') | map('int') | max < 256
+      - ct_runtime_chonkcpp_port is integer and 1024 <= ct_runtime_chonkcpp_port <= 65535
+      - ct_runtime_chonkcpp_storage_reserve_gib is integer and ct_runtime_chonkcpp_storage_reserve_gib >= 0
+      - ct_runtime_chonkcpp_download_timeout is integer and ct_runtime_chonkcpp_download_timeout > 0
+      - ct_runtime_chonkcpp_readiness_retries is integer and ct_runtime_chonkcpp_readiness_retries > 0
+      - ct_runtime_chonkcpp_readiness_delay is integer and ct_runtime_chonkcpp_readiness_delay > 0
+    fail_msg: Choose one nonnegative GPU index, a CUDA tier, positive context and timeouts, and a valid IPv4 listener.
+
+- name: Require distinct checksum-pinned GGUF files
+  ansible.builtin.assert:
+    that:
+      - item is mapping and item.name is string and item.name is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*[.]gguf\Z')
+      - item.size is integer and item.size > 0
+      - item.sha256 is string and item.sha256 is match('^[0-9a-f]{64}\Z')
+      - ct_runtime_chonkcpp_files | map(attribute='name') | unique | length == ct_runtime_chonkcpp_files | length
+    fail_msg: Each target or draft requires a unique GGUF basename, size in bytes and lowercase SHA-256.
+  loop: "{{ ct_runtime_chonkcpp_files }}"

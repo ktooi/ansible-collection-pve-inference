@@ -1,0 +1,6 @@
+---
+- name: Restart chonk.cpp
+  ansible.builtin.systemd_service:
+    name: "{{ ct_runtime_chonkcpp_service_name }}"
+    daemon_reload: true
+    state: restarted

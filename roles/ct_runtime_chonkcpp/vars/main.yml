@@ -1,0 +1,17 @@
+---
+ct_runtime_chonkcpp_packages: [acl, sudo, python3, ca-certificates, tar, gzip, util-linux, libgomp1, libstdc++6]
+ct_runtime_chonkcpp_bundle: chonk-v2.0.1-linux-x64-cuda
+ct_runtime_chonkcpp_archive_sha256: 9775dd7f1d2b7af2707d4868064ab1e8495d44d0c36b669f3f624ee82aeb58bb
+ct_runtime_chonkcpp_release: "{{ ct_runtime_chonkcpp_install_dir }}/{{ ct_runtime_chonkcpp_bundle }}"
+ct_runtime_chonkcpp_library_path: "{{ ct_runtime_chonkcpp_release }}/bin:{{ ct_runtime_chonkcpp_driver_library_path }}"
+ct_runtime_chonkcpp_files: "{{ [ct_runtime_chonkcpp_model] + ([ct_runtime_chonkcpp_draft] if ct_runtime_chonkcpp_mtp else []) }}"
+ct_runtime_chonkcpp_api: "http://{{ '127.0.0.1' if ct_runtime_chonkcpp_bind_host == '0.0.0.0' else ct_runtime_chonkcpp_bind_host }}:{{ ct_runtime_chonkcpp_port }}"
+ct_runtime_chonkcpp_argv: >-
+  {{ ['/usr/bin/python3', '-I', '-B', ct_runtime_chonkcpp_release ~ '/chonk_launch.py',
+      '--bin-dir', ct_runtime_chonkcpp_release ~ '/bin', '--backend', 'cuda', '--model-family', 'nemochonk',
+      '--model', ct_runtime_chonkcpp_model_dir ~ '/' ~ ct_runtime_chonkcpp_model.name,
+      '--gpu-index', ct_runtime_chonkcpp_gpu_index | string, '--vram-tier', ct_runtime_chonkcpp_vram_tier,
+      '--ctx', ct_runtime_chonkcpp_context | string, '--n-parallel', ct_runtime_chonkcpp_parallel | string,
+      '--ubatch', ct_runtime_chonkcpp_ubatch | string, '--cache-mib', ct_runtime_chonkcpp_cache_mib | string,
+      '--host', ct_runtime_chonkcpp_bind_host, '--port', ct_runtime_chonkcpp_port | string, '--jinja']
+      + (['--draft', ct_runtime_chonkcpp_model_dir ~ '/' ~ ct_runtime_chonkcpp_draft.name] if ct_runtime_chonkcpp_mtp else []) }}
