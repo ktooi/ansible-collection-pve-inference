@@ -957,7 +957,8 @@
     - ct_runtime_vllm_device == 'cuda'
     - >-
       ct_runtime_vllm_tool_call_parser == 'qwen4' or ct_runtime_vllm_reasoning_parser == 'qwen4' or
-      ct_runtime_vllm_model in ['Qwen/Qwen4-35B-A3B', 'Qwen/Qwen4-35B-A3B-FP8', 'RadixArk/Qwen4-35B-A3B-NVFP4']
+      ct_runtime_vllm_model in ['Qwen/Qwen4-35B-A3B', 'Qwen/Qwen4-35B-A3B-FP8',
+                                'RadixArk/Qwen4-35B-A3B-NVFP4', 'nvidia/Qwen4-35B-A3B-NVFP4']
 
 - name: Deploy managed model and LoRA artifacts
   ansible.builtin.include_role:

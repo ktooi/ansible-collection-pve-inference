@@ -19,13 +19,15 @@ This role can consume shared values from `ct_runtime_launcher_common`, while run
 ### Qwen4
 
 See [the Qwen4 deployment guide](../../examples/vllm/README.md) for shared
-RTX 3090s (RadixArk NVFP4), four idle cards (BF16) and one datacenter GPU
+RTX 3090s (RadixArk or NVIDIA NVFP4), four idle cards (BF16) and one datacenter GPU
 (FP8). The examples use a separate venv and service. For the example model
 IDs or a `qwen4` parser, the CUDA role checks model and parser registration
 and the visible GPU count before changing the service. The shared profile
 checks free VRAM on the first TP × PP visible GPUs when the service is
-inactive. After startup it verifies that `qwen4` advertises at least 256K
-tokens of context. Pass the profile last with `-e @file` to clear inherited
+inactive. After startup it checks the advertised context for `qwen4`
+(256K by default). The [NVIDIA override](../../examples/vllm/README.md#nvidia-nvfp4-at-512k)
+requests 512K and checks the checkpoint behind the alias. Pass the base
+profile after any package overrides with `-e @file` to clear inherited
 `ct_runtime_vllm_version` and `ct_runtime_vllm_torch_package` pins for this
 deployment. Custom nightly profiles must set both to `""` when overriding
 pins. Leave the nightly commit empty for the usual pip path.
@@ -152,6 +154,7 @@ flowchart TD
 | `ct_runtime_vllm_uv_version` | uv release for the nightly installation | `0.13.9` | Three-part release number |
 | `ct_runtime_vllm_engine_ready_timeout` | Set `VLLM_ENGINE_READY_TIMEOUT_S` for slow engine starts | `0` | Seconds, zero keeps the upstream default |
 | `ct_runtime_vllm_check_ready` | Flush pending changes, check local `/health` and require the expected ID in `/v1/models` | `false` | Boolean, requires unauthenticated local API access |
+| `ct_runtime_vllm_check_model_root` | During readiness checks require the expected ID's `root` in `/v1/models` to match `ct_runtime_vllm_model` exactly | `false` | Boolean, for servers reporting the Hub ID or local path |
 | `ct_runtime_vllm_check_model_len` | During readiness checks require the expected model to advertise at least `ct_runtime_vllm_max_model_len` in `/v1/models` | `false` | Boolean, requires a positive numeric token count when enabled |
 | `ct_runtime_vllm_readiness_retries` | Additional health check attempts | `120` | Positive integer |
 | `ct_runtime_vllm_readiness_delay` | Delay between attempts | `5` | Nonnegative seconds |

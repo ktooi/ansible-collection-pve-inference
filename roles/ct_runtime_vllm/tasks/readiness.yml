@@ -31,6 +31,20 @@
     ct_runtime_vllm_models.status | default(0) != 200 or
     ct_runtime_vllm_expected_id not in (ct_runtime_vllm_models.json.data | default([]) | map(attribute='id') | list)
 
+- name: Verify the checkpoint behind the served model ID
+  ansible.builtin.assert:
+    that:
+      - reported_root == ct_runtime_vllm_model
+    fail_msg: >-
+      {{ ct_runtime_vllm_expected_id }} reported root={{ reported_root }} in /v1/models.
+      Expected {{ ct_runtime_vllm_model }}.
+  vars:
+    reported_root: >-
+      {{ ct_runtime_vllm_models.json.data
+         | selectattr('id', 'equalto', ct_runtime_vllm_expected_id)
+         | map(attribute='root', default='missing') | first }}
+  when: ct_runtime_vllm_check_model_root
+
 - name: Verify the context length advertised for the requested model
   ansible.builtin.assert:
     that:

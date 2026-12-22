@@ -9,6 +9,7 @@ Muse keep running and may occupy the GPU memory needed by Qwen4.
 | File | Model | Initial target | Context | Input |
 |---|---|---|---|---|
 | [Shared RTX 3090](qwen4-35b-a3b-rtx3090-shared.yml) | [RadixArk/Qwen4-35B-A3B-NVFP4](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4) | Trial with four shared RTX 3090 cards, TP 4 | 262,144 | Text |
+| [Shared RTX 3090 + NVIDIA override](#nvidia-nvfp4-at-512k) | [nvidia/Qwen4-35B-A3B-NVFP4](https://huggingface.co/nvidia/Qwen4-35B-A3B-NVFP4/tree/00b1f612ea8c24739c2fc38d010d92ce54349e22) | Four RTX 3090 cards with extra free memory, TP 4 | 524,288 | Text |
 | [BF16](qwen4-35b-a3b.yml) | [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) | Trial with four idle RTX 3090 24 GiB cards, TP 4 | 32,768 | Text |
 | [FP8](qwen4-35b-a3b-fp8.yml) | [Qwen/Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) | One H100, H200 or datacenter Blackwell GPU | 131,072 | Text and vision |
 
@@ -50,6 +51,48 @@ cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current
   is too small, free memory on the limiting GPU before increasing
   `ct_runtime_vllm_gpu_memory_utilization`. Keep the per-card margin in mind.
   The profile does not automatically reduce the context length.
+
+## NVIDIA NVFP4 at 512K
+
+Apply the [NVIDIA override](overrides/nvidia-nvfp4-512k.yml) after the current
+shared profile. This replaces the checkpoint behind `qwen4` on port 8200.
+Both exports use [the same ModelOpt layout](https://github.com/sgl-project/sglang/pull/58546).
+The example keeps the BF16 indexer, separate tokenizer and disabled remote
+code. NVIDIA's [vLLM test](https://github.com/NVIDIA/Model-Optimizer/pull/3943)
+used B200 GPUs. This 3090 configuration is experimental.
+
+1. Check the physical pool on the PVE host with `pvesm status`. Allow
+   about 43.7 GiB for the pinned snapshot plus temporary files, caches
+   and other guests' writes. Retain the old checkpoint for rollback.
+2. For a cold-start check, stop only `vllm-qwen4.service` in the CT during
+   the switchover. The override targets 65% of each GPU plus the 1 GiB
+   margin. A GPU reporting 24,145 MiB needs at least 16,719 MiB free.
+3. Run from the collection root on the controller with your inventory.
+
+```sh
+shared=examples/vllm/qwen4-35b-a3b-rtx3090-shared.yml
+nvidia=examples/vllm/overrides/nvidia-nvfp4-512k.yml
+ansible-playbook -i inventory/ playbooks/runtime_vllm.yml --limit ct-vllm \
+  -e @"$shared" -e @"$nvidia"
+```
+
+For a 256K comparison with the same NVIDIA weights, append
+`-e '{"ct_runtime_vllm_gpu_memory_utilization":0.50,"ct_runtime_vllm_max_model_len":262144}'`.
+To restore RadixArk at 256K, rerun with just the shared profile and any
+original site overrides. The playbook starts the service on either path.
+
+The NVIDIA override pins the Hub weights with `qwen4_model_revision`.
+For a mirrored snapshot, pass the absolute CT path last, e.g.
+`-e ct_runtime_vllm_model=/srv/models/nvidia/Qwen4-35B-A3B-NVFP4`.
+Absolute paths omit `--revision`. The [tokenizer](#tokenizer-for-the-shared-rtx-3090-profile)
+has its own independent revision or local path.
+
+The role checks the advertised `root` against the configured Hub ID or path
+and verifies the requested length. This catches a stale endpoint serving
+RadixArk under the same alias. Check the new startup's KV cache capacity
+and run [a chat request](#verify-in-the-ct) before raising OpenCode's
+`provider.vllm-qwen4.models.qwen4.limit.context` to `524288`. This budget
+includes output. Verify long prompts on the target machine.
 
 ## Tokenizer for the shared RTX 3090 profile
 
@@ -243,7 +286,8 @@ and set `ct_runtime_vllm_version` to that release instead.
 ## Verify in the CT
 
 The playbook waits for health and checks the served ID. The shared profile
-also requires `qwen4` to report `max_model_len` of at least 262,144 in
+also requires `qwen4` to report `max_model_len` of at least the requested
+length (262,144 by default, 524,288 with the NVIDIA override) in
 `/v1/models`. This verifies the advertised limit. A full-length generation
 still needs to be tested on the target GPUs. Initial model download and kernel
 compilation can take several minutes. Run a short generation after startup.

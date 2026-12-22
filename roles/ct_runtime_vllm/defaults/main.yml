@@ -116,6 +116,7 @@ ct_runtime_vllm_additional_packages: []
 # Zero leaves the engine timeout to vLLM. The API probe is opt-in.
 ct_runtime_vllm_engine_ready_timeout: 0
 ct_runtime_vllm_check_ready: false
+ct_runtime_vllm_check_model_root: false
 ct_runtime_vllm_check_model_len: false
 ct_runtime_vllm_readiness_retries: 120
 ct_runtime_vllm_readiness_delay: 5

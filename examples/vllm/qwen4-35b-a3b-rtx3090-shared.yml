@@ -33,10 +33,13 @@ ct_runtime_vllm_enable_mtp: false
 ct_runtime_vllm_enable_auto_tool_choice: true
 ct_runtime_vllm_tool_call_parser: qwen4
 ct_runtime_vllm_reasoning_parser: qwen4
-# The checkpoint's Qwen4Tokenizer needs custom Python on this nightly.
+# The RadixArk checkpoint's Qwen4Tokenizer needs custom Python on this nightly.
 # Use the matching HF tokenizer and chat template. For an offline copy,
 # set qwen4_tokenizer_dir to the processor snapshot directory in the CT.
 ct_runtime_vllm_extra_args: >-
+  {% if qwen4_model_revision | default('') and not ct_runtime_vllm_model.startswith('/') -%}
+  --revision {{ qwen4_model_revision }}
+  {% endif -%}
   --tokenizer-mode hf
   {% if qwen4_tokenizer_dir | default('') %}
   --tokenizer {{ qwen4_tokenizer_dir }}

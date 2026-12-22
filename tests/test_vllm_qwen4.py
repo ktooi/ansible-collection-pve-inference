@@ -20,6 +20,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 ROLE = ROOT / 'roles/ct_runtime_vllm'
 EXAMPLES = ROOT / 'examples/vllm'
+NVIDIA = EXAMPLES / 'overrides/nvidia-nvfp4-512k.yml'
 
 
 class Qwen4Tests(unittest.TestCase):
@@ -56,7 +57,8 @@ class Qwen4Tests(unittest.TestCase):
     def test_nightly_pin_rejects_conflicts_before_installing(self):
         tasks = yaml.safe_load((ROLE / 'tasks/serving_settings.yml').read_text())
         for key, value in [('nightly_commit', '../nightly'), ('backend', 'omni'),
-                           ('check_ready', 'false'), ('check_model_len', 'true'), ('readiness_retries', 0),
+                           ('check_ready', 'false'), ('check_model_root', 'true'), ('check_model_len', 'true'),
+                           ('readiness_retries', 0),
                            ('qwen4_headroom_mib', -1), ('qwen4_headroom_mib', True)]:
             with self.subTest(key=key):
                 self.play(tasks, success=False, **{'ct_runtime_vllm_' + key: value})
@@ -113,14 +115,20 @@ log.write_text(json.dumps(sys.argv[1:]))
         for name in ['env', 'service']:
             tasks.append({'ansible.builtin.template': {
                 'src': str(ROLE / f'templates/vllm.{name}.j2'), 'dest': str(self.root / name)}})
-        for suffix, model, tp, indexer, local in [
-            ('', 'Qwen/Qwen4-35B-A3B', '4', 'bf16', False),
-            ('-fp8', 'Qwen/Qwen4-35B-A3B-FP8', '1', 'fp8', False),
-            ('-rtx3090-shared', 'RadixArk/Qwen4-35B-A3B-NVFP4', '4', 'bf16', False),
-            ('-rtx3090-shared', '/srv/models/Qwen4-35B-A3B-NVFP4', '4', 'bf16', True),
+        for suffix, model, tp, indexer, overlay in [
+            ('', 'Qwen/Qwen4-35B-A3B', '4', 'bf16', None),
+            ('-fp8', 'Qwen/Qwen4-35B-A3B-FP8', '1', 'fp8', None),
+            ('-rtx3090-shared', 'RadixArk/Qwen4-35B-A3B-NVFP4', '4', 'bf16', None),
+            ('-rtx3090-shared', '/srv/models/Qwen4-35B-A3B-NVFP4', '4', 'bf16', None),
+            ('-rtx3090-shared', 'nvidia/Qwen4-35B-A3B-NVFP4', '4', 'bf16', NVIDIA),
+            ('-rtx3090-shared', '/srv/models/nvidia/Qwen4-35B-A3B-NVFP4', '4', 'bf16', NVIDIA),
         ]:
             values = yaml.safe_load((EXAMPLES / f'qwen4-35b-a3b{suffix}.yml').read_text())
+            if overlay:
+                values.update(yaml.safe_load(overlay.read_text()))
+                self.assertTrue(values['ct_runtime_vllm_check_model_root'])
             values['ct_runtime_common_venv'] = str(self.root)
+            local = model.startswith('/')
             if local:
                 values.update(ct_runtime_vllm_model=model, qwen4_tokenizer_dir='/srv/models/Qwen4-35B-A3B-processor')
             self.play(tasks, **values)
@@ -152,8 +160,13 @@ log.write_text(json.dumps(sys.argv[1:]))
                 self.assertEqual(values['ct_runtime_vllm_qwen4_headroom_mib'], 1024)
                 self.assertTrue(values['ct_runtime_vllm_check_ready'])
                 self.assertTrue(values['ct_runtime_vllm_check_model_len'])
-                for key, value in [('--gpu-memory-utilization', '0.5'), ('--kv-cache-dtype', 'auto'),
-                                   ('--max-model-len', '262144'), ('--max-num-seqs', '1'),
+                if overlay and not local:
+                    self.assertEqual(args[args.index('--revision') + 1], '00b1f612ea8c24739c2fc38d010d92ce54349e22')
+                else:
+                    self.assertNotIn('--revision', args)
+                for key, value in [('--gpu-memory-utilization', '0.65' if overlay else '0.5'),
+                                   ('--kv-cache-dtype', 'auto'), ('--max-model-len', '524288' if overlay else '262144'),
+                                   ('--max-num-seqs', '1'),
                                    ('--max-num-batched-tokens', '2048'), ('--mamba-ssm-cache-dtype', 'bfloat16')]:
                     self.assertEqual(args[args.index(key) + 1], value, args)
                 self.assertIn('--enable-chunked-prefill', args)
@@ -290,6 +303,17 @@ log.write_text(json.dumps(sys.argv[1:]))
                         output = self.play(tasks, success=length >= 262144)
                         if length < 262144:
                             self.assertIn('Expected at least 262144 tokens', output)
+                # The same public alias can survive a checkpoint swap.
+                self.settings.update(yaml.safe_load(NVIDIA.read_text()))
+                server.models[0]['root'] = self.settings['ct_runtime_vllm_model']
+                self.assertIn('root=missing', self.play(tasks, success=False))
+                server.models[1]['root'] = 'RadixArk/Qwen4-35B-A3B-NVFP4'
+                self.assertIn('root=RadixArk/', self.play(tasks, success=False))
+                server.models[1]['root'] = self.settings['ct_runtime_vllm_model']
+                server.models[1]['max_model_len'] = 262144
+                self.assertIn('Expected at least 524288 tokens', self.play(tasks, success=False))
+                server.models[1]['max_model_len'] = 524288
+                self.play(tasks)
             finally:
                 server.shutdown()
                 thread.join()

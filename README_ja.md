@@ -520,11 +520,17 @@ MIT
   この空き容量の確認を省きます。CT の RAM にも N-gram テーブルと実行用の空きが必要です。
   起動後は `/v1/models` で `qwen4` の `max_model_len` が 262,144 以上か確認します。
   実際に 256K を収容できるかは起動ログの KV キャッシュ容量と実機での推論で確認してください。
+- 同じ 4 枚で [NVIDIA 版 NVFP4 を 512K で試す手順](examples/vllm/README.md#nvidia-nvfp4-at-512k)
+  では、上の共有構成の後に `-e @examples/vllm/overrides/nvidia-nvfp4-512k.yml` を渡します。
+  同じサービスを切り替え、各 GPU の 65% と起動時の余裕 1 GiB を見込みます。
+  重みの追加前に PVE 側の物理プールの空きを確認してください。起動後はモデル ID に加え
+  `root` が NVIDIA 版の ID または指定したローカルパスと一致し、`max_model_len` が
+  524,288 以上であることを検査します。確認後に OpenCode の `limit.context` を 524288 にします。
 - RTX 3090 × 4 を専有できる場合は [公式 BF16 構成](examples/vllm/qwen4-35b-a3b.yml)
   を試せます。重みに約 72.7 GB の VRAM、N-gram テーブルに約 41 GB の RAM が必要です。
 - H100/H200 など 1 枚向けには [公式 FP8 構成](examples/vllm/qwen4-35b-a3b-fp8.yml) があります。
 
-共有 RTX 3090 用の設定例では、RadixArk の Python コードを実行せずに
+共有 RTX 3090 用の設定例では、チェックポイントの Python コードを実行せずに
 [Hugging Face の互換 tokenizer](examples/vllm/README.md#tokenizer-for-the-shared-rtx-3090-profile)
 を `--tokenizer-mode hf` で使います。以前の設定例で `Couldn't instantiate the backend tokenizer`
 が出た場合は `ct_runtime_vllm_extra_args` を更新してください。ローカルで使う場合は、

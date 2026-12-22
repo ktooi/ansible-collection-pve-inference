@@ -550,7 +550,8 @@ MIT
 ## Qwen4 on vLLM
 
 Use [the Qwen4 examples](examples/vllm/README.md) for a four-GPU trial on
-shared RTX 3090s (RadixArk NVFP4) or idle cards (BF16), or for FP8 on one
+shared RTX 3090s (RadixArk NVFP4 at 256K or [NVIDIA NVFP4 at 512K](examples/vllm/README.md#nvidia-nvfp4-at-512k))
+or idle cards (BF16), or for FP8 on one
 Hopper or datacenter Blackwell GPU. They use an isolated CUDA nightly environment
 and check the OpenAI-compatible API at `127.0.0.1:8200`. Review the memory
 requirements and checkpoint code before use. GPU validation is pending.
