@@ -1,0 +1,11 @@
+{
+  "mount": {{ ct_runtime_chonkcpp_model_mount | to_json }},
+  "directory": {{ ct_runtime_chonkcpp_model_dir | to_json }},
+  "nfs_src": {{ ct_runtime_chonkcpp_nfs_src | to_json }},
+  "read_only": {{ ct_runtime_chonkcpp_nfs_read_only | to_json }},
+  "files": [
+{% for item in ct_runtime_chonkcpp_files %}
+    {"name": {{ item.name | to_json }}, "size": {{ item.size }}}{% if not loop.last %},{% endif %}
+{% endfor %}
+  ]
+}

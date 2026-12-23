@@ -53,12 +53,28 @@ hf download "$repo" mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf --local-dir "$dest"
 ```
 
 Use the actual directory URL in the [512K example](../../examples/chonkcpp/nemochonk-nano-512k.yml).
-The role reads existing files on every run to verify their SHA-256. It downloads
-only missing or damaged files through `ct_model_artifacts`, with proxy discovery
-disabled for the mirror. Managed files are root-owned. For a read-only share,
-stage the verified files directly at `model_dir` and leave `mirror_url` empty.
-Use regular files without symlinks. Keep the model mount separate from the
-installation and home directories.
+For shared models use the [NFS example](../../examples/chonkcpp/nfs.yml) and
+[setup guide](../../examples/chonkcpp/README.md). On a PVE node use
+`playbooks/chonkcpp_storage.yml` to mount the export and bind it to an
+existing CT during a planned shutdown. Alternatively, set
+`ct_runtime_chonkcpp_nfs_mount_in_ct: true` to mount it directly on an
+NFS-capable guest with the runtime play alone. Neither path changes LXC
+privileges. With an externally provisioned NFS mount, specify the exact
+export and access mode and run only the runtime play.
+
+By default, deployment checks each selected GGUF against its SHA-256.
+Disabling verification saves a full read but misses same-size corruption.
+Missing or invalid files fail deployment when downloads are disabled.
+Keep synced models on a read-only share. Use regular files without symlinks.
+The mount must be separate from the installation and home directories.
+
+Local verified transfers use `ct_model_artifacts` as root. NFS transfers run
+as the service user. Grant that mapped UID access on the server. NFS and
+size-only transfers stream directly into an exclusive sibling staging file
+and replace the destination only after validation. Allow one writer and
+space for the replacement. All model transfers bypass proxy discovery.
+On service startup the guard checks the mount and readable file sizes
+without downloading or hashing the model.
 
 For a different compatible Nano GGUF, set the complete mapping with trusted
 metadata. This example selects V3sr's Q6_K target in the same repository.
@@ -101,9 +117,14 @@ All names in the table use the `ct_runtime_chonkcpp_` prefix.
 | `service_name`, `install_dir` | `chonkcpp.service`, `/opt/chonkcpp` | Dedicated systemd unit and root-owned installation. |
 | `archive_url` | GitHub CUDA v2.0.1 archive | Can point at an identical LAN copy. The pinned archive SHA-256 still applies. |
 | `driver_library_path` | `/usr/local/nvidia/lib64:/usr/local/nvidia/lib` | Driver search path after the bundle's bin directory. |
-| `model_mount`, `model_dir` | `/mnt/models`, its `NemoChonk-Nano-95B-A7B-chonk-GGUF` subdirectory | Existing mount and CT-local model directory below it. |
-| `model`, `draft` | Q8_0-MXFP4, Q3Kout-Q2Kexp | Each mapping has a GGUF basename in `name`, byte count in `size`, and lowercase `sha256`. |
+| `model_mount`, `model_dir` | `/mnt/models`, its `NemoChonk-Nano-95B-A7B-chonk-GGUF` subdirectory | Dedicated mount and model directory at or below it. |
+| `model`, `draft` | Q8_0-MXFP4, Q3Kout-Q2Kexp | Each mapping has a GGUF basename in `name`, byte count in `size`, and lowercase `sha256` when verification is enabled. |
 | `mirror_url`, `download_timeout` | empty, 600 | HTTP(S) model directory without credentials or query string. Timeout is in seconds per socket operation. |
+| `download_models` | true if a mirror URL is set | Allow missing or invalid GGUF files to be fetched from the mirror. |
+| `verify_model_hash` | true | Check GGUF SHA-256 at deployment. The runtime archive pin always applies. |
+| `nfs_src` | empty | Expected `server:/export`. Enables NFS source, type and access checks. |
+| `nfs_mount_in_ct` | false | Provision NFS in the CT. Otherwise use a pre-mounted filesystem or the PVE play. |
+| `nfs_read_only`, `nfs_version` | true, `"4.1"` | NFS access mode and protocol for managed mounts. Writes require read-write access. |
 | `storage_reserve_gib` | 5 | Additional free space for transfers. |
 | `gpu_index`, `vram_tier` | 0, `24GB` | One CUDA index and card tier (12GB, 16GB, 24GB, 32GB, 48GB). The tier tunes the launcher without enforcing a memory cap. |
 | `context`, `parallel` | 524288, 1 | Total context budget and number of slots. Use a single slot for the full 512K trial. |

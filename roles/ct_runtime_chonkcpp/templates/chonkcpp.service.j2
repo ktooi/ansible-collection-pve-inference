@@ -1,4 +1,4 @@
-# GGUF SHA-256 {{ ct_runtime_chonkcpp_files | map(attribute='sha256') | join(' ') }}
+# GGUF SHA-256 {{ ct_runtime_chonkcpp_files | map(attribute='sha256', default='unverified') | list | to_json }}
 [Unit]
 Description=chonk.cpp CUDA server for NemoChonk Nano
 Wants=network-online.target
@@ -18,6 +18,7 @@ Environment="LLAMA_ARG_ALIAS={{ ct_runtime_chonkcpp_served_model_name }}"
 {% if ct_runtime_chonkcpp_api_key %}
 Environment="LLAMA_ARG_API_KEY_FILE={{ ct_runtime_chonkcpp_install_dir }}/api-key"
 {% endif %}
+ExecStartPre=/usr/bin/python3 -I -B {{ ct_runtime_chonkcpp_install_dir }}/preflight.py --start {{ ct_runtime_chonkcpp_install_dir }}/model-storage.json
 ExecStart={{ ct_runtime_chonkcpp_argv | join(' ') }}
 Restart=on-failure
 RestartSec=15

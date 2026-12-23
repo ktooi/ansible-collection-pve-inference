@@ -11,6 +11,24 @@
   when: ct_runtime_chonkcpp_api_key | length > 0
   notify: Restart chonk.cpp
 
+- name: Install the model mount guard outside shared storage
+  ansible.builtin.copy:
+    src: preflight.py
+    dest: "{{ ct_runtime_chonkcpp_install_dir }}/preflight.py"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart chonk.cpp
+
+- name: Install the expected model mount and file sizes
+  ansible.builtin.template:
+    src: model-storage.json.j2
+    dest: "{{ ct_runtime_chonkcpp_install_dir }}/model-storage.json"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart chonk.cpp
+
 - name: Install the chonk.cpp systemd service
   ansible.builtin.template:
     src: chonkcpp.service.j2

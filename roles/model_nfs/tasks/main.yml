@@ -1,0 +1,47 @@
+---
+- name: Validate the NFS model export and client mount point
+  ansible.builtin.assert:
+    that:
+      - model_nfs_path is string and model_nfs_path is match('^(/[a-zA-Z0-9_.+-]+)+\Z')
+      - "'.' not in model_nfs_path.split('/') and '..' not in model_nfs_path.split('/')"
+      - model_nfs_src is string and model_nfs_src is match('^[a-zA-Z0-9][a-zA-Z0-9.-]*:/(?:[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.+-]+)*)?\Z')
+      - "'.' not in model_nfs_src.split('/') and '..' not in model_nfs_src.split('/')"
+      - model_nfs_read_only is boolean
+      - model_nfs_version in ['3', '4', '4.0', '4.1', '4.2']
+    fail_msg: Use server:/export, an absolute mount path, a boolean read-only flag and a quoted NFS version.
+
+- name: Inspect existing mounts and local data before adding an NFS mount
+  ansible.builtin.command:
+    argv: [python3, -I, "-", "{{ model_nfs_path }}", "{{ model_nfs_src }}", "{{ 'ro' if model_nfs_read_only else 'rw' }}", before, "{{ model_nfs_version }}"]
+    stdin: "{{ lookup('ansible.builtin.file', 'check_mount.py') }}"
+  check_mode: false
+  changed_when: false
+
+- name: Ensure NFS client utilities are available
+  ansible.builtin.apt:
+    name: nfs-common
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: not ansible_check_mode
+
+- name: Persist and mount the NFS model export
+  ansible.posix.mount:
+    path: "{{ model_nfs_path }}"
+    src: "{{ model_nfs_src }}"
+    fstype: nfs
+    opts: "{{ 'ro' if model_nfs_read_only else 'rw' }},vers={{ model_nfs_version }},hard,_netdev,nofail,nodev,nosuid,noexec"
+    state: mounted
+  register: model_nfs_mount
+
+- name: Reload generated mount dependencies after fstab changes
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: model_nfs_mount.changed and not ansible_check_mode
+
+- name: Confirm the exact NFS export and mode before use
+  ansible.builtin.command:
+    argv: [python3, -I, "-", "{{ model_nfs_path }}", "{{ model_nfs_src }}", "{{ 'ro' if model_nfs_read_only else 'rw' }}", after, "{{ model_nfs_version }}"]
+    stdin: "{{ lookup('ansible.builtin.file', 'check_mount.py') }}"
+  changed_when: false
+  when: not ansible_check_mode

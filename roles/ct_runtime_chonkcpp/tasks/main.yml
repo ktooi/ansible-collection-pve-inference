@@ -10,25 +10,6 @@
 - name: Deploy the chonk.cpp CUDA server
   when: not ansible_check_mode
   block:
-    - name: Check CPU features, model mount, available space and existing GGUF checksums
-      ansible.builtin.command:
-        argv:
-          - python3
-          - -I
-          - "-"
-          - "{{ ct_runtime_chonkcpp_model_mount }}"
-          - "{{ ct_runtime_chonkcpp_model_dir }}"
-          - "{{ ct_runtime_chonkcpp_files | to_json }}"
-          - "{{ ct_runtime_chonkcpp_storage_reserve_gib }}"
-        stdin: "{{ lookup('ansible.builtin.file', 'preflight.py') }}"
-      changed_when: false
-      register: ct_runtime_chonkcpp_storage
-
-    - name: Require a mirror for missing or damaged GGUF files
-      ansible.builtin.assert:
-        that: ct_runtime_chonkcpp_mirror_url | length > 0 or ct_runtime_chonkcpp_storage.stdout | from_json | length == 0
-        fail_msg: "Set ct_runtime_chonkcpp_mirror_url or stage the pinned GGUF files {{ ct_runtime_chonkcpp_storage.stdout }}."
-
     - name: Prepare the isolated native service account
       vars:
         ct_runtime_common_user: "{{ ct_runtime_chonkcpp_user }}"
@@ -59,6 +40,36 @@
         append: true
       when: ct_runtime_chonkcpp_supplementary_groups | length > 0
       notify: Restart chonk.cpp
+
+    - name: Mount the export directly in a mount-capable CT when requested
+      ansible.builtin.include_role:
+        name: ktooi.pve_inference.model_nfs
+      vars:
+        model_nfs_src: "{{ ct_runtime_chonkcpp_nfs_src }}"
+        model_nfs_path: "{{ ct_runtime_chonkcpp_model_mount }}"
+        model_nfs_read_only: "{{ ct_runtime_chonkcpp_nfs_read_only }}"
+        model_nfs_version: "{{ ct_runtime_chonkcpp_nfs_version }}"
+      when: ct_runtime_chonkcpp_nfs_mount_in_ct
+
+    - name: Check CPU features, model mount, available space and selected GGUF files
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - "-"
+          - "{{ ct_runtime_chonkcpp_model_mount }}"
+          - "{{ ct_runtime_chonkcpp_model_dir }}"
+          - "{{ ct_runtime_chonkcpp_files | to_json }}"
+          - "{{ ct_runtime_chonkcpp_storage_reserve_gib }}"
+          - "{{ ct_runtime_chonkcpp_nfs_src }}"
+          - "{{ ct_runtime_chonkcpp_download_models | to_json }}"
+          - "{{ ct_runtime_chonkcpp_verify_model_hash | to_json }}"
+          - "{{ ct_runtime_chonkcpp_nfs_read_only | to_json }}"
+        stdin: "{{ lookup('ansible.builtin.file', 'preflight.py') }}"
+      become: true
+      become_user: "{{ ct_runtime_chonkcpp_user if ct_runtime_chonkcpp_nfs_src else 'root' }}"
+      changed_when: false
+      register: ct_runtime_chonkcpp_storage
 
     - name: Install and probe the pinned chonk.cpp release
       ansible.builtin.import_tasks: install.yml

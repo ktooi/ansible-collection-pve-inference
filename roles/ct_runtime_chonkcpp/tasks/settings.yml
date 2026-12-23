@@ -15,13 +15,17 @@
       - ct_runtime_chonkcpp_group is match('^[a-z_][a-z0-9_-]*\Z')
       - ct_runtime_chonkcpp_service_name is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*[.]service\Z')
       - ct_runtime_chonkcpp_served_model_name is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*\Z')
-      - ct_runtime_chonkcpp_model_dir.startswith(ct_runtime_chonkcpp_model_mount ~ '/')
+      - >-
+        ct_runtime_chonkcpp_model_dir == ct_runtime_chonkcpp_model_mount or
+        ct_runtime_chonkcpp_model_dir.startswith(ct_runtime_chonkcpp_model_mount ~ '/')
+      - not (ct_runtime_chonkcpp_install_dir ~ '/').startswith(ct_runtime_chonkcpp_model_mount ~ '/')
+      - not (ct_runtime_chonkcpp_home ~ '/').startswith(ct_runtime_chonkcpp_model_mount ~ '/')
       - ct_runtime_chonkcpp_install_dir != ct_runtime_chonkcpp_home
       - not ct_runtime_chonkcpp_install_dir.startswith(ct_runtime_chonkcpp_home ~ '/')
       - ct_runtime_chonkcpp_archive_url is match('^https?://[^@/?#\s]+(/[^?#\s]*)?\Z')
       - ct_runtime_chonkcpp_mirror_url is string
       - not ct_runtime_chonkcpp_mirror_url or ct_runtime_chonkcpp_mirror_url is match('^https?://[^@/?#\s]+(/[^?#\s]*)?\Z')
-    fail_msg: Use a dedicated service account, a separate root-owned installation, a model directory below the mount and plain HTTP(S) URLs.
+    fail_msg: Use a dedicated service account, a separate root-owned installation, a model directory on the mount and plain HTTP(S) URLs.
 
 - name: Require absolute paths that are safe as single systemd arguments
   ansible.builtin.assert:
@@ -58,12 +62,36 @@
       - ct_runtime_chonkcpp_readiness_delay is integer and ct_runtime_chonkcpp_readiness_delay > 0
     fail_msg: Choose one nonnegative GPU index, a CUDA tier, positive context and timeouts, and a valid IPv4 listener.
 
-- name: Require distinct checksum-pinned GGUF files
+- name: Validate independent GGUF download and verification settings
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_chonkcpp_download_models is boolean
+      - ct_runtime_chonkcpp_verify_model_hash is boolean
+      - not ct_runtime_chonkcpp_download_models or ct_runtime_chonkcpp_mirror_url | length > 0
+    fail_msg: Use YAML booleans for download_models and verify_model_hash. Enabled model downloads require a mirror URL.
+
+- name: Validate NFS settings before changing the CT
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_chonkcpp_nfs_mount_in_ct is boolean
+      - ct_runtime_chonkcpp_nfs_read_only is boolean
+      - ct_runtime_chonkcpp_nfs_version in ['3', '4', '4.0', '4.1', '4.2']
+      - ct_runtime_chonkcpp_nfs_src is string
+      - not ct_runtime_chonkcpp_nfs_mount_in_ct or ct_runtime_chonkcpp_nfs_src | length > 0
+      - >-
+        not ct_runtime_chonkcpp_nfs_src or
+        ct_runtime_chonkcpp_nfs_src is match('^[a-zA-Z0-9][a-zA-Z0-9.-]*:/(?:[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.+-]+)*)?\Z')
+      - "'.' not in ct_runtime_chonkcpp_nfs_src.split('/') and '..' not in ct_runtime_chonkcpp_nfs_src.split('/')"
+    fail_msg: Use server:/export, YAML booleans and a quoted NFS version. Direct CT mounting requires an NFS source.
+
+- name: Require distinct GGUF files with expected byte counts
   ansible.builtin.assert:
     that:
       - item is mapping and item.name is string and item.name is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*[.]gguf\Z')
       - item.size is integer and item.size > 0
-      - item.sha256 is string and item.sha256 is match('^[0-9a-f]{64}\Z')
+      - >-
+        not ct_runtime_chonkcpp_verify_model_hash or
+        (item.sha256 is defined and item.sha256 is string and item.sha256 is match('^[0-9a-f]{64}\Z'))
       - ct_runtime_chonkcpp_files | map(attribute='name') | unique | length == ct_runtime_chonkcpp_files | length
-    fail_msg: Each target or draft requires a unique GGUF basename, size in bytes and lowercase SHA-256.
+    fail_msg: Each target or draft requires a unique GGUF basename, size in bytes and, when verification is enabled, lowercase SHA-256.
   loop: "{{ ct_runtime_chonkcpp_files }}"

@@ -54,7 +54,9 @@ class ChonkTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="chonk-")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.model = self.root / "models"
+        self.mount = self.root / "mount"
+        self.mount.mkdir()
+        self.model = self.mount / "models"
         self.model.mkdir()
         self.unit = self.root / "chonkcpp.service"
         self.web = {"/release.tar.gz": bundle(), "/model.gguf": b"GGUF target", "/mtp.gguf": b"GGUF draft"}
@@ -118,7 +120,7 @@ class ChonkTests(unittest.TestCase):
             ansible_facts=dict(distribution="Ubuntu", distribution_major_version="24", architecture="x86_64"),
             ct_runtime_chonkcpp_mirror_url=url + "/", ct_runtime_chonkcpp_port=port,
             ct_runtime_chonkcpp_home=str(self.root / "home"), ct_runtime_chonkcpp_install_dir=str(self.root / "opt"),
-            ct_runtime_chonkcpp_model_mount=str(self.root), ct_runtime_chonkcpp_model_dir=str(self.model),
+            ct_runtime_chonkcpp_model_mount=str(self.mount), ct_runtime_chonkcpp_model_dir=str(self.model),
             ct_runtime_chonkcpp_gpu_index=2, ct_runtime_chonkcpp_storage_reserve_gib=0,
             ct_runtime_chonkcpp_model=artifact("model.gguf", self.web["/model.gguf"]),
             ct_runtime_chonkcpp_draft=artifact("mtp.gguf", self.web["/mtp.gguf"]),
@@ -142,11 +144,12 @@ class ChonkTests(unittest.TestCase):
         probe.write_text(probe.read_text()
                          .replace("    check_cpu()", "")
                          .replace("/sys/fs/cgroup/memory.max", str(self.root / "memory.max"))
-                         .replace("    verify_storage(mount, directory)", "    assert mount.is_dir()"))
+                         .replace("    verify_storage(mount, directory, nfs_src, read_only)", "    assert mount.is_dir()")
+                         .replace("    verify_storage(mount, directory, nfs_src, False)", "    assert mount.is_dir()"))
         service = role / "tasks/service.yml"
         steps = yaml.safe_load(service.read_text())
         for step in steps:
-            if "ansible.builtin.template" in step:
+            if step.get("ansible.builtin.template", {}).get("src") == "chonkcpp.service.j2":
                 step["ansible.builtin.template"]["dest"] = str(self.unit)
         service.write_text(yaml.safe_dump([s for s in steps if "ansible.builtin.systemd_service" not in s]))
         (role / "handlers/main.yml").write_text(
@@ -196,6 +199,78 @@ class ChonkTests(unittest.TestCase):
         self.assertIn("/v1/chat/completions", self.calls)
         self.assertNotIn("LLAMA_ARG_API_KEY_FILE", self.unit.read_text())
         self.assertFalse((self.root / "opt/api-key").exists())
+
+    def test_direct_nfs_consumes_prestaged_weights(self):
+        nfs = self.root / "collections/ansible_collections/ktooi/pve_inference/roles/model_nfs/tasks"
+        nfs.mkdir(parents=True)
+        checks = yaml.safe_load((ROOT / "roles/model_nfs/tasks/main.yml").read_text())[:1]
+        checks.append({"ansible.builtin.assert": {"that": [
+            "model_nfs_src == 'nas:/export'", "model_nfs_path == ct_runtime_chonkcpp_model_mount",
+            "model_nfs_read_only", "model_nfs_version == '4.2'"]}})
+        (nfs / "main.yml").write_text(yaml.safe_dump(checks))
+        self.values.update(ct_runtime_chonkcpp_nfs_src="nas:/export", ct_runtime_chonkcpp_nfs_mount_in_ct=True,
+                           ct_runtime_chonkcpp_nfs_version="4.2", ct_runtime_chonkcpp_download_models=False)
+        (self.model / "model.gguf").write_bytes(self.web["/model.gguf"])
+        self.assertIn("Validate the NFS model export", self.play())
+        self.assertNotIn("/model.gguf", self.calls)
+        self.values["ct_runtime_chonkcpp_nfs_src"] = ""
+        self.assertIn("Direct CT mounting requires", self.play(False))
+
+    def test_no_download_even_with_mirror(self):
+        self.values.update(ct_runtime_chonkcpp_download_models=False, ct_runtime_chonkcpp_mtp=True)
+        (self.model / "model.gguf").write_bytes(self.web["/model.gguf"])
+        self.assertIn("Model downloads are disabled", self.play(False))
+        self.assertFalse(self.calls)
+        self.assertFalse(self.unit.exists())
+
+    def test_size_only_mode_and_startup_guard(self):
+        self.values.update(ct_runtime_chonkcpp_download_models=False, ct_runtime_chonkcpp_verify_model_hash=False)
+        self.values["ct_runtime_chonkcpp_model"].pop("sha256")
+        path = self.model / "model.gguf"
+        path.write_bytes(b"x" * len(self.web["/model.gguf"]))
+        self.play()
+        self.assertNotIn("/model.gguf", self.calls)
+        self.assertIn("ExecStartPre=", self.unit.read_text())
+        opt = self.root / "opt"
+        cmd = [sys.executable, "-I", str(opt / "preflight.py"), "--start", str(opt / "model-storage.json")]
+        subprocess.run(cmd, check=True)
+        path.write_bytes(b"short")
+        self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+        self.assertIn("Missing or invalid GGUF", self.play(False))
+        self.assertNotIn("/model.gguf", self.calls)
+
+    def test_size_only_download_rejects_truncation(self):
+        self.values.update(ct_runtime_chonkcpp_verify_model_hash=False, ct_runtime_chonkcpp_download_models=True)
+        path = self.model / "model.gguf"
+        path.write_bytes(b"old")
+        self.web["/model.gguf"] = b"short"
+        self.assertIn("Incomplete model.gguf", self.play(False))
+        self.assertEqual(path.read_bytes(), b"old")
+        self.assertFalse((self.model / ".model.gguf.part").exists())
+        self.web["/model.gguf"] = b"same length"
+        self.play()
+        self.assertEqual(path.read_bytes(), self.web["/model.gguf"])
+
+    def test_nfs_stream_checks_hash_and_preserves_old_file(self):
+        self.values.update(ct_runtime_chonkcpp_nfs_src="nas:/export", ct_runtime_chonkcpp_nfs_read_only=False,
+                           ct_runtime_chonkcpp_download_models=True)
+        path = self.model / "model.gguf"
+        path.write_bytes(b"old")
+        original = self.web["/model.gguf"]
+        self.web["/model.gguf"] = b"x" * len(original)
+        self.assertIn("SHA-256 mismatch", self.play(False))
+        self.assertEqual(path.read_bytes(), b"old")
+        self.web["/model.gguf"] = original
+        self.play()
+        self.assertEqual(path.read_bytes(), original)
+        self.assertIn("nas:/export", (self.root / "opt/model-storage.json").read_text())
+
+    def test_size_only_skips_reading_contents(self):
+        f = self.values["ct_runtime_chonkcpp_model"]
+        path = self.model / f["name"]
+        path.write_bytes(self.web["/model.gguf"])
+        with patch.object(hashlib, "sha256", side_effect=AssertionError("must not hash")):
+            self.assertTrue(PROBE["matches"](path, f, False))
 
     def test_reject_short_context(self):
         self.context = 16384

@@ -39,3 +39,8 @@ ct_instance_nvidia_mount_host_cuda_toolkit_into_nvidia_prefix: true
 ct_instance_nvidia_gpus: null
 # Empty uses automatic generation; a non-empty block overrides it completely.
 ct_instance_nvidia_passthrough_block: ""
+
+# Dedicated, opt-in model_nfs task file for an existing CT.
+ct_instance_model_vmid: null
+ct_instance_model_slot: ""
+ct_instance_model_host_path: ""

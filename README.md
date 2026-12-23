@@ -69,6 +69,8 @@ flowchart TD
     H --> N[(vLLM systemd service)]
     J --> O[(Validation result)]
     ChonkPlay[playbooks/runtime_chonkcpp.yml] --> Chonk[role: ct_runtime_chonkcpp]
+    ChonkStorage[playbooks/chonkcpp_storage.yml] --> ModelNFS[role: model_nfs]
+    Chonk --> ModelNFS
     Chonk --> G
     Chonk --> H2
     Chonk --> ChonkSvc[(chonk.cpp systemd service)]
@@ -529,6 +531,7 @@ Detailed role docs:
 - [`roles/ct_runtime_tgi/README.md`](roles/ct_runtime_tgi/README.md)
 - [`roles/ct_runtime_ollama/README.md`](roles/ct_runtime_ollama/README.md)
 - [`roles/ct_runtime_chonkcpp/README.md`](roles/ct_runtime_chonkcpp/README.md)
+- [`roles/model_nfs/README.md`](roles/model_nfs/README.md)
 - [`roles/ct_validate/README.md`](roles/ct_validate/README.md)
 
 ---
@@ -545,6 +548,7 @@ Detailed role docs:
 - `playbooks/runtime_tgi.yml`
 - `playbooks/runtime_ollama.yml`
 - `playbooks/runtime_chonkcpp.yml`
+- `playbooks/chonkcpp_storage.yml`
 - `playbooks/validate.yml`
 
 ---
@@ -613,3 +617,8 @@ Use [the chonk.cpp role](roles/ct_runtime_chonkcpp/README.md) to serve NemoChonk
 Nano GGUF with one NVIDIA GPU and host RAM. The [512K trial](examples/chonkcpp/nemochonk-nano-512k.yml)
 uses V3sr's community Q8_0-MXFP4 conversion. Check the dedicated model mount
 and physical PVE pool space first. GPU acceptance is pending.
+
+Use the [NFS settings](examples/chonkcpp/nfs.yml) for a pre-staged share.
+Mount it on PVE and bind it into the CT or mount it directly in a capable CT.
+GGUF downloads and SHA-256 checks are independently configurable.
+See [storage setup](examples/chonkcpp/README.md).

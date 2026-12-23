@@ -1,0 +1,24 @@
+---
+- name: Mount model storage on one PVE node and bind it to an existing chonk.cpp CT
+  hosts: pve_hosts
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Require the host mount strategy on just one PVE node
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - (ct_runtime_chonkcpp_nfs_mount_in_ct | default(false)) is false
+        fail_msg: Limit this play to the CT owner node. For direct CT mounts run only runtime_chonkcpp.yml.
+
+    - name: Configure the NFS bind without changing CT power state
+      ansible.builtin.include_role:
+        name: ktooi.pve_inference.ct_instance
+        tasks_from: model_nfs
+      vars:
+        ct_instance_model_target: "{{ ct_runtime_chonkcpp_model_mount }}"
+        model_nfs_path: "{{ ct_instance_model_host_path }}"
+        model_nfs_src: "{{ ct_runtime_chonkcpp_nfs_src }}"
+        model_nfs_read_only: "{{ ct_runtime_chonkcpp_nfs_read_only | default(true) }}"
+        model_nfs_version: "{{ ct_runtime_chonkcpp_nfs_version | default('4.1') }}"

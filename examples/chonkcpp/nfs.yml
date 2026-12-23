@@ -1,0 +1,15 @@
+---
+# Copy outside the collection. Use this file for both plays.
+ct_runtime_chonkcpp_nfs_src: nas.example.invalid:/exports/models
+ct_runtime_chonkcpp_nfs_version: "4.1"
+ct_runtime_chonkcpp_nfs_read_only: true
+ct_runtime_chonkcpp_nfs_mount_in_ct: false
+ct_runtime_chonkcpp_model_mount: /mnt/models
+ct_runtime_chonkcpp_model_dir: "{{ ct_runtime_chonkcpp_model_mount }}/nemochonk"
+ct_runtime_chonkcpp_download_models: false
+ct_runtime_chonkcpp_verify_model_hash: true
+
+# Only for chonkcpp_storage.yml. Supply the actual VMID and a free slot.
+ct_instance_model_vmid: null
+ct_instance_model_slot: ""
+ct_instance_model_host_path: /mnt/bindmounts/chonkcpp-models
