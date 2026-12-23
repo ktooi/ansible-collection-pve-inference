@@ -1,0 +1,68 @@
+---
+- name: Require a supported LightX2V guest and model
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['architecture'] == 'x86_64'
+      - >-
+        (ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] | string in ['12', '13'])
+        or (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_major_version'] | string == '24')
+      - ct_runtime_lightx2v_model_cls in ['relayvsr_x2', 'relayvsr_x4']
+      - ct_runtime_lightx2v_model_source in ['local', 'hub', 'mirror']
+      - >-
+        ct_runtime_lightx2v_model_source != 'mirror' or
+        ct_runtime_lightx2v_mirror_url is match('^https?://[^@/?#\s]+(/[^?#\s]*)?\Z')
+    fail_msg: >-
+      Use Debian 12/13 or Ubuntu 24.04 x86-64, relayvsr_x2 or relayvsr_x4, and local, hub or mirror.
+      A mirror requires an HTTP(S) root URL without credentials, query or fragment.
+
+- name: Require a separate account and root-owned installation
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_lightx2v_user is match('^[a-z_][a-z0-9_-]*\Z') and ct_runtime_lightx2v_user != 'root'
+      - ct_runtime_lightx2v_group is match('^[a-z_][a-z0-9_-]*\Z')
+      - ct_runtime_lightx2v_service_name is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*[.]service\Z')
+      - ct_runtime_lightx2v_model_dir.startswith(ct_runtime_lightx2v_model_mount ~ '/')
+      - not (ct_runtime_lightx2v_install_dir ~ '/').startswith(ct_runtime_lightx2v_home ~ '/')
+      - not (ct_runtime_lightx2v_model_dir ~ '/').startswith(ct_runtime_lightx2v_home ~ '/')
+
+- name: Validate absolute paths used by systemd
+  ansible.builtin.assert:
+    that:
+      - item is string and item is match('^(/[a-zA-Z0-9_.+-]+)+\Z')
+      - "'.' not in item.split('/') and '..' not in item.split('/')"
+  loop: >-
+    {{ [ct_runtime_lightx2v_home, ct_runtime_lightx2v_install_dir, ct_runtime_lightx2v_model_mount,
+        ct_runtime_lightx2v_model_dir] + ct_runtime_lightx2v_driver_library_path.split(':') }}
+
+- name: Validate RelayVSR GPU selection
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_lightx2v_gpu_indices | type_debug == 'list'
+      - ct_runtime_lightx2v_gpu_indices | length in [1, 2]
+      - ct_runtime_lightx2v_gpu_indices | reject('integer') | list | length == 0
+      - ct_runtime_lightx2v_gpu_indices | min >= 0
+      - ct_runtime_lightx2v_gpu_indices | unique | length == ct_runtime_lightx2v_gpu_indices | length
+      - ct_runtime_lightx2v_cpu_offload is boolean
+      - not ct_runtime_lightx2v_cpu_offload or ct_runtime_lightx2v_gpu_indices | length == 1
+    fail_msg: Select one GPU with optional block offload, or two distinct GPU indices for Ulysses without offload.
+
+- name: Validate RelayVSR processing and HTTP settings
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_lightx2v_attention_backend in ['triton', 'torch_sdpa']
+      - ct_runtime_lightx2v_compile is boolean and ct_runtime_lightx2v_warmup is boolean
+      - ct_runtime_lightx2v_clip_len is integer and ct_runtime_lightx2v_clip_len >= 2
+      - ct_runtime_lightx2v_video_codec in ['libx264', 'libx265']
+      - ct_runtime_lightx2v_video_crf is integer and 0 <= ct_runtime_lightx2v_video_crf <= 51
+      - ct_runtime_lightx2v_encoder_threads is integer and ct_runtime_lightx2v_encoder_threads > 0
+      - ct_runtime_lightx2v_encoder_queue_size is integer and ct_runtime_lightx2v_encoder_queue_size > 0
+      - ct_runtime_lightx2v_max_queue_size is integer and ct_runtime_lightx2v_max_queue_size > 0
+      - ct_runtime_lightx2v_bind_host is match('^([0-9]{1,3}[.]){3}[0-9]{1,3}\Z')
+      - ct_runtime_lightx2v_bind_host.split('.') | map('int') | max < 256
+      - ct_runtime_lightx2v_port is integer and 1024 <= ct_runtime_lightx2v_port <= 65535
+      - ct_runtime_lightx2v_metric_port is integer and 1024 <= ct_runtime_lightx2v_metric_port <= 65535
+      - ct_runtime_lightx2v_port != ct_runtime_lightx2v_metric_port
+      - ct_runtime_lightx2v_readiness_retries is integer and ct_runtime_lightx2v_readiness_retries > 0
+      - ct_runtime_lightx2v_readiness_delay is integer and ct_runtime_lightx2v_readiness_delay > 0
+      - ct_runtime_lightx2v_download_timeout is integer and ct_runtime_lightx2v_download_timeout > 0
+      - ct_runtime_lightx2v_reserve_gib is integer and ct_runtime_lightx2v_reserve_gib >= 0

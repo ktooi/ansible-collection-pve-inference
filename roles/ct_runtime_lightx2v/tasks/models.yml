@@ -1,0 +1,61 @@
+---
+- name: Download only missing or damaged RelayVSR checkpoints
+  when: ct_runtime_lightx2v_storage.stdout | from_json | length > 0
+  block:
+    - name: Recheck the model mount immediately before downloading
+      ansible.builtin.command:
+        argv: [mountpoint, -q, "{{ ct_runtime_lightx2v_model_mount }}"]
+      changed_when: false
+
+    - name: Reset the per-host transfer list
+      ansible.builtin.set_fact:
+        ct_runtime_lightx2v_downloads: []
+
+    - name: Select the pinned artifacts requiring transfer
+      ansible.builtin.set_fact:
+        ct_runtime_lightx2v_downloads: >-
+          {{ ct_runtime_lightx2v_downloads + [{
+             'url': ct_runtime_lightx2v_url ~ '/' ~ item.name,
+             'dest': ct_runtime_lightx2v_model_dir ~ '/' ~ item.name,
+             'checksum': 'sha256:' ~ item.sha256
+          }] }}
+      loop: "{{ ct_runtime_lightx2v_model.files }}"
+      when: item.name in ct_runtime_lightx2v_storage.stdout | from_json
+      no_log: true
+
+    - name: Stage verified checkpoints as root
+      vars:
+        ct_model_artifacts: "{{ ct_runtime_lightx2v_downloads }}"
+        ct_model_artifacts_owner: root
+        ct_model_artifacts_group: root
+        ct_model_artifacts_use_proxy: "{{ ct_runtime_lightx2v_model_source == 'hub' }}"
+        ct_model_artifacts_timeout: "{{ ct_runtime_lightx2v_download_timeout }}"
+        ct_model_artifacts_notify: [Restart LightX2V]
+      block:
+        - name: Reject conflicting model extra vars
+          ansible.builtin.assert:
+            that:
+              - ct_runtime_lightx2v_model_source in ['hub', 'mirror']
+              - ct_model_artifacts == ct_runtime_lightx2v_downloads
+              - ct_model_artifacts_owner == 'root' and ct_model_artifacts_group == 'root'
+              - ct_model_artifacts_notify == ['Restart LightX2V']
+          no_log: true
+
+        - name: Download and verify RelayVSR via the shared artifact role
+          ansible.builtin.include_role:
+            name: ktooi.pve_inference.ct_model_artifacts
+
+- name: Validate both safetensors headers and architecture under the service account
+  ansible.builtin.command:
+    argv:
+      - "{{ ct_runtime_lightx2v_venv }}/bin/python"
+      - -I
+      - -B
+      - "{{ ct_runtime_lightx2v_install_dir }}/serve.py"
+      - --validate
+      - "{{ ct_runtime_lightx2v_model_dir }}"
+      - "{{ ct_runtime_lightx2v_model.scale }}"
+  environment: "{{ ct_runtime_lightx2v_environment }}"
+  become: true
+  become_user: "{{ ct_runtime_lightx2v_user }}"
+  changed_when: false

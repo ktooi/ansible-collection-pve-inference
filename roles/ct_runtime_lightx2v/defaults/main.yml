@@ -1,0 +1,35 @@
+---
+ct_runtime_lightx2v_user: lightx2v
+ct_runtime_lightx2v_group: lightx2v
+ct_runtime_lightx2v_supplementary_groups: []
+ct_runtime_lightx2v_home: /var/lib/lightx2v
+ct_runtime_lightx2v_install_dir: /opt/lightx2v
+ct_runtime_lightx2v_service_name: lightx2v.service
+ct_runtime_lightx2v_driver_library_path: /usr/local/nvidia/lib64:/usr/local/nvidia/lib
+
+# Select a matching runner, native scale and pair of checkpoints together.
+ct_runtime_lightx2v_model_cls: relayvsr_x2
+ct_runtime_lightx2v_model_source: local
+ct_runtime_lightx2v_mirror_url: ""
+ct_runtime_lightx2v_model_mount: /mnt/models
+ct_runtime_lightx2v_model_dir: "{{ ct_runtime_lightx2v_model_mount }}/{{ ct_runtime_lightx2v_model.repo }}"
+ct_runtime_lightx2v_reserve_gib: 5
+ct_runtime_lightx2v_download_timeout: 600
+
+ct_runtime_lightx2v_gpu_indices: [0]
+ct_runtime_lightx2v_cpu_offload: "{{ ct_runtime_lightx2v_gpu_indices | length == 1 }}"
+ct_runtime_lightx2v_attention_backend: triton
+ct_runtime_lightx2v_compile: false
+ct_runtime_lightx2v_warmup: false
+ct_runtime_lightx2v_clip_len: 16
+ct_runtime_lightx2v_video_codec: libx265
+ct_runtime_lightx2v_video_crf: 18
+ct_runtime_lightx2v_encoder_threads: 4
+ct_runtime_lightx2v_encoder_queue_size: 4
+
+ct_runtime_lightx2v_bind_host: 127.0.0.1
+ct_runtime_lightx2v_port: 8350
+ct_runtime_lightx2v_metric_port: 8351
+ct_runtime_lightx2v_max_queue_size: 2
+ct_runtime_lightx2v_readiness_retries: 120
+ct_runtime_lightx2v_readiness_delay: 5

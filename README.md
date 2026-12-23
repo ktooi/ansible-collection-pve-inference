@@ -62,6 +62,11 @@ flowchart TD
 
     I[playbooks/validate.yml] --> J[role: ct_validate]
 
+    LightPlay[playbooks/runtime_lightx2v.yml] --> Light[role: ct_runtime_lightx2v]
+    Light --> G
+    Light --> H2
+    Light --> LightAPI[(RelayVSR task API)]
+
     C --> K[(PVE host GPU ready)]
     E --> L[(CT exists)]
     G --> M[(CT common runtime ready)]
@@ -522,6 +527,7 @@ Detailed role docs:
 - [`roles/ct_runtime_muse_inference/README.md`](roles/ct_runtime_muse_inference/README.md)
 - [`roles/ct_runtime_sdcpp/README.md`](roles/ct_runtime_sdcpp/README.md)
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
+- [`roles/ct_runtime_lightx2v/README.md`](roles/ct_runtime_lightx2v/README.md)
 - [`roles/ct_runtime_tgi/README.md`](roles/ct_runtime_tgi/README.md)
 - [`roles/ct_runtime_ollama/README.md`](roles/ct_runtime_ollama/README.md)
 - [`roles/ct_validate/README.md`](roles/ct_validate/README.md)
@@ -537,6 +543,7 @@ Detailed role docs:
 - `playbooks/runtime_muse_inference.yml`
 - `playbooks/runtime_sdcpp.yml`
 - `playbooks/runtime_sglang.yml`
+- `playbooks/runtime_lightx2v.yml`
 - `playbooks/runtime_tgi.yml`
 - `playbooks/runtime_ollama.yml`
 - `playbooks/validate.yml`
@@ -573,6 +580,14 @@ It respects manual stops.
 If CT DNS blocks the initial pull, you can [stage the verified Glimmer 1.5 INT4
 vision export over SSH](roles/ct_runtime_muse_inference/README.md#stage-glimmer-15-int4-vision-from-a-connected-machine).
 For an existing Git LFS clone, see [local HTTP mirrors and mounted exports](examples/muse-inference/README.md).
+
+## LightX2V RelayVSR
+
+The [LightX2V role](roles/ct_runtime_lightx2v/README.md) runs an asynchronous
+super-resolution API for CT-local videos. Select [native 2×](examples/lightx2v/relayvsr-x2.yml)
+or [original 4×](examples/lightx2v/relayvsr-x4.yml) with a single GPU or
+two-GPU sequence parallelism. The unauthenticated API defaults to loopback.
+GPU acceptance is pending.
 
 ## stable-diffusion.cpp: native image API backend
 
