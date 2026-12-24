@@ -71,6 +71,12 @@ flowchart TD
     G2 --> M2[(shared launcher vars)]
     H --> N[(vLLM systemd service)]
     J --> O[(Validation result)]
+    ChonkPlay[playbooks/runtime_chonkcpp.yml] --> Chonk[role: ct_runtime_chonkcpp]
+    ChonkStorage[playbooks/chonkcpp_storage.yml] --> ModelNFS[role: model_nfs]
+    Chonk --> ModelNFS
+    Chonk --> G
+    Chonk --> H2
+    Chonk --> ChonkSvc[(chonk.cpp systemd service)]
 ```
 
 ---
@@ -385,6 +391,14 @@ ct_runtime_vllm_hf_token: "{{ vault_hf_token }}"
 
 `ct_instance_password` と `ct_instance_pubkey` を両方設定した場合、どちらの認証方式も利用できます。
 
+Debian・Ubuntu の CT で `pam_systemd.so` がログイン遅延の原因になっている場合は、
+対象の `host_vars` に `ct_runtime_common_disable_pam_systemd: true` を設定します。
+全ランタイム共通で、`ct_targets` 全体に適用する場合は `inventory/group_vars/ct_targets.yml` に指定します。
+既存 CT では [専用 Playbook](playbooks/ct_pam_systemd.yml) で PAM のみ変更できます。
+既定値の `false` に戻して再実行すると、Role がコメントアウトした行だけを復元します。
+新規ログイン時の `systemctl --user` などに影響するため、[適用手順](roles/ct_runtime_common/README.md#optional-pam_systemd-workaround)
+を確認し、今の接続を閉じる前に別の SSH 接続でログインを試してください。
+
 ### トラブルシューティング: `CT <vmid> already exists on node`
 
 `state: present` の既存 CT エラーは、SSH 接続先の `pct status <vmid>` でローカルの LXC CT の存在を確認できた場合のみ許容します。
@@ -491,6 +505,8 @@ Role 詳細:
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
 - [`roles/ct_runtime_tgi/README.md`](roles/ct_runtime_tgi/README.md)
 - [`roles/ct_runtime_ollama/README.md`](roles/ct_runtime_ollama/README.md)
+- [`roles/ct_runtime_chonkcpp/README.md`](roles/ct_runtime_chonkcpp/README.md)
+- [`roles/model_nfs/README.md`](roles/model_nfs/README.md)
 - [`roles/ct_validate/README.md`](roles/ct_validate/README.md)
 
 ---
@@ -507,6 +523,8 @@ Role 詳細:
 - `playbooks/runtime_sglang.yml`
 - `playbooks/runtime_tgi.yml`
 - `playbooks/runtime_ollama.yml`
+- `playbooks/runtime_chonkcpp.yml`
+- `playbooks/chonkcpp_storage.yml`
 - `playbooks/validate.yml`
 
 ---
@@ -588,3 +606,14 @@ LXC の制限によっては、実行前の mount namespace 作成が `226/NAMES
 [ADR-006](adr/adr-006-sdcpp-runtime.md) は、CUDA build、モデルの生成・編集、GPU ごとの
 メモリ使用量、LLM との同居、再実行・復旧の結果を記録するまで Proposed として扱います。
 ローカルのコード検査と実機試験の結果を区別します。
+
+## chonk.cpp
+
+[chonk.cpp Role](roles/ct_runtime_chonkcpp/README.md) は NVIDIA GPU 1 枚とホスト RAM を使い、
+NemoChonk Nano の GGUF を OpenAI 互換 API で配信します。
+[512K の設定例](examples/chonkcpp/nemochonk-nano-512k.yml) は V3sr が変換した
+Q8_0-MXFP4 を使用します。Mistral 公式の safetensors は直接読み込めません。
+専用マウントと PVE 側の空き容量を確認してください。GPU 実機での検証は未完了です。
+
+[NFS の設定手順](examples/chonkcpp/README.md) に沿って、PVE からの bind mount と
+CT 内での直接マウントを選択できます。GGUF の取得と SHA-256 検査は個別に切り替えられます。

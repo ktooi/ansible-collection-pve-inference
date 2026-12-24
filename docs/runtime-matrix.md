@@ -12,6 +12,7 @@
 | 9.1.x  | NVIDIA | Ollama  | Planned     | Role available; validation in progress |
 | 9.1.x  | AMD    | vLLM    | Planned     | Future extension |
 | 9.2.x  | NVIDIA | stable-diffusion.cpp | Deployment pending | Native role and pinned P-H3 example; proposed RTX 3090 x4 trial |
+| 9.1.x  | NVIDIA | [chonk.cpp](../roles/ct_runtime_chonkcpp/README.md) | Deployment pending | Single-GPU CUDA v2.0.1, NemoChonk Nano GGUF, 512K trial |
 
 The sd.cpp role has an initial Debian 12/13 and Ubuntu 22.04/24.04 guest package
 path. These are implementation targets, not completed GPU deployment results.

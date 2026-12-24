@@ -25,7 +25,7 @@ permissions or Ansible's temporary path. Identify the underlying storage failure
 Inspect the PVE host through its own inventory connection:
 
 ```bash
-ansible -i inventory/ pve-01-nas -b -m ansible.builtin.raw -a '
+ansible -i inventory/ pve-node -b -m ansible.builtin.raw -a '
 pvesm status
 lvs --reportformat json -o vg_name,lv_name,lv_size,pool_lv,data_percent,metadata_percent,lv_health_status,lv_kernel_major,lv_kernel_minor
 vgs -o vg_name,vg_size,vg_free

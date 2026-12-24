@@ -1,9 +1,18 @@
 ---
-- name: Validate the target node before NVIDIA CT lifecycle changes
+- name: Validate the PVE node before host-side CT changes
   ansible.builtin.import_tasks: target_node.yml
   when:
-    - ct_instance_enable_nvidia_passthrough | bool
+    - ct_instance_enable_nvidia_passthrough | bool or ct_instance_allow_nfs_mount | bool
     - ct_instance_state != 'absent'
+
+- name: Require explicit booleans and a privileged CT for direct NFS
+  ansible.builtin.assert:
+    that:
+      - ct_instance_allow_nfs_mount is boolean
+      - ct_instance_restart_on_nfs_mount_change is boolean
+      - not ct_instance_unprivileged | bool
+    fail_msg: Direct NFS needs a privileged CT. For unprivileged CTs use a PVE bind mount.
+  when: ct_instance_allow_nfs_mount | bool and ct_instance_state != 'absent'
 
 - name: Prepare NVIDIA passthrough before CT lifecycle changes
   ansible.builtin.import_tasks: nvidia_passthrough.yml
@@ -154,11 +163,15 @@
       ansible.builtin.fail:
         msg: "{{ ct_instance_manage_result.msg | default('CT lifecycle failed') }}"
 
-- name: Validate the local CT configuration before applying NVIDIA passthrough
+- name: Validate the local CT configuration before host-side changes
   ansible.builtin.import_tasks: validate_ct_config.yml
   when:
-    - ct_instance_enable_nvidia_passthrough | bool
+    - ct_instance_enable_nvidia_passthrough | bool or ct_instance_allow_nfs_mount | bool
     - ct_instance_state != 'absent'
+
+- name: Allow direct NFS through the PVE generated AppArmor profile
+  ansible.builtin.include_tasks: nfs_permission.yml
+  when: ct_instance_allow_nfs_mount | bool and ct_instance_state != 'absent'
 
 # Purpose: Explain package-management constraints of host-bound NVIDIA userspace files.
 - name: Warn when CT NVIDIA file-level userspace binds are enabled
@@ -199,10 +212,14 @@
     path: "/etc/pve/lxc/{{ ct_instance_vmid }}.conf"
     marker: "# {mark} ANSIBLE MANAGED NVIDIA PASSTHROUGH"
     block: "{{ ct_instance_nvidia_passthrough_block_effective }}"
-    insertafter: EOF
+    # A PVE feature change can create a [pve:pending] section.
+    insertbefore: >-
+      {{ '(?m)^\[' if ct_instance_allow_nfs_mount else omit }}
   when:
     - ct_instance_enable_nvidia_passthrough | bool
     - ct_instance_state != 'absent'
+    # PVE may move the block markers into the description when saving features.
+    - not (ct_instance_allow_nfs_mount and ct_instance_nfs_gpu_present)
   register: ct_instance_nvidia_passthrough_result
 
 # Purpose: Restart container lifecycle (stop) when passthrough configuration changed and restart is enabled.
@@ -237,3 +254,14 @@
     - ct_instance_nvidia_passthrough_result is defined
     - ct_instance_nvidia_passthrough_result is changed
     - ct_instance_state != 'absent'
+
+- name: Apply the pending NFS permission on a running CT when requested
+  become: true
+  ansible.builtin.command:
+    argv: [pct, reboot, "{{ ct_instance_vmid }}", --timeout, "{{ ct_instance_timeout }}"]
+  changed_when: true
+  when:
+    - ct_instance_allow_nfs_mount | bool and ct_instance_state != 'absent'
+    - ct_instance_restart_on_nfs_mount_change
+    - ct_instance_nfs_restart_needed
+    - not (ct_instance_nvidia_passthrough_result is changed and ct_instance_restart_on_nvidia_passthrough_change | bool)

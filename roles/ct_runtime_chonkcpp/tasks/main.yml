@@ -1,0 +1,84 @@
+---
+- name: Validate chonk.cpp settings before changing the CT
+  ansible.builtin.import_tasks: settings.yml
+
+- name: Explain chonk.cpp check mode
+  ansible.builtin.debug:
+    msg: Check mode validates declarations only. Checking the mount, files, CUDA runtime and HTTP server requires a deployment.
+  when: ansible_check_mode
+
+- name: Deploy the chonk.cpp CUDA server
+  when: not ansible_check_mode
+  block:
+    - name: Prepare the isolated native service account
+      vars:
+        ct_runtime_common_user: "{{ ct_runtime_chonkcpp_user }}"
+        ct_runtime_common_group: "{{ ct_runtime_chonkcpp_group }}"
+        ct_runtime_common_home: "{{ ct_runtime_chonkcpp_home }}"
+        ct_runtime_common_directories: ["{{ ct_runtime_chonkcpp_home }}"]
+        ct_runtime_common_create_venv: false
+        ct_runtime_common_packages: "{{ ct_runtime_chonkcpp_packages }}"
+      block:
+        - name: Reject common role extra vars overriding the chonk.cpp account or packages
+          ansible.builtin.assert:
+            that:
+              - ct_runtime_common_user == ct_runtime_chonkcpp_user
+              - ct_runtime_common_group == ct_runtime_chonkcpp_group
+              - ct_runtime_common_home == ct_runtime_chonkcpp_home
+              - ct_runtime_common_directories == [ct_runtime_chonkcpp_home]
+              - ct_runtime_common_create_venv is false
+              - ct_runtime_common_packages == ct_runtime_chonkcpp_packages
+
+        - name: Install guest prerequisites without a virtual environment
+          ansible.builtin.include_role:
+            name: ktooi.pve_inference.ct_runtime_common
+
+    - name: Grant requested guest GPU groups
+      ansible.builtin.user:
+        name: "{{ ct_runtime_chonkcpp_user }}"
+        groups: "{{ ct_runtime_chonkcpp_supplementary_groups }}"
+        append: true
+      when: ct_runtime_chonkcpp_supplementary_groups | length > 0
+      notify: Restart chonk.cpp
+
+    - name: Mount the export directly in a mount-capable CT when requested
+      ansible.builtin.include_role:
+        name: ktooi.pve_inference.model_nfs
+      vars:
+        model_nfs_src: "{{ ct_runtime_chonkcpp_nfs_src }}"
+        model_nfs_path: "{{ ct_runtime_chonkcpp_model_mount }}"
+        model_nfs_read_only: "{{ ct_runtime_chonkcpp_nfs_read_only }}"
+        model_nfs_version: "{{ ct_runtime_chonkcpp_nfs_version }}"
+      when: ct_runtime_chonkcpp_nfs_mount_in_ct
+
+    - name: Check CPU features, model mount, available space and selected GGUF files
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - "-"
+          - "{{ ct_runtime_chonkcpp_model_mount }}"
+          - "{{ ct_runtime_chonkcpp_model_dir }}"
+          - "{{ ct_runtime_chonkcpp_files | to_json }}"
+          - "{{ ct_runtime_chonkcpp_storage_reserve_gib }}"
+          - "{{ ct_runtime_chonkcpp_nfs_src }}"
+          - "{{ ct_runtime_chonkcpp_download_models | to_json }}"
+          - "{{ ct_runtime_chonkcpp_verify_model_hash | to_json }}"
+          - "{{ ct_runtime_chonkcpp_nfs_read_only | to_json }}"
+        stdin: "{{ lookup('ansible.builtin.file', 'preflight.py') }}"
+      become: true
+      become_user: "{{ ct_runtime_chonkcpp_user if ct_runtime_chonkcpp_nfs_src else 'root' }}"
+      changed_when: false
+      register: ct_runtime_chonkcpp_storage
+
+    - name: Install and probe the pinned chonk.cpp release
+      ansible.builtin.import_tasks: install.yml
+
+    - name: Stage the selected GGUF files
+      ansible.builtin.import_tasks: models.yml
+
+    - name: Configure and start chonk.cpp
+      ansible.builtin.import_tasks: service.yml
+
+    - name: Check the loaded model and API
+      ansible.builtin.import_tasks: readiness.yml

@@ -1,0 +1,86 @@
+---
+- name: Stream GGUF files to shared storage or perform an explicitly size-only transfer
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - "-"
+      - --download
+      - "{{ ct_runtime_chonkcpp_model_mount }}"
+      - "{{ ct_runtime_chonkcpp_model_dir }}"
+      - "{{ ct_runtime_chonkcpp_nfs_src }}"
+      - "{{ ct_runtime_chonkcpp_mirror_url }}"
+      - "{{ ct_runtime_chonkcpp_download_timeout }}"
+      - "{{ ct_runtime_chonkcpp_verify_model_hash | to_json }}"
+      - "{{ item | to_json }}"
+    stdin: "{{ lookup('ansible.builtin.file', 'preflight.py') }}"
+  become: true
+  become_user: "{{ ct_runtime_chonkcpp_user if ct_runtime_chonkcpp_nfs_src else 'root' }}"
+  changed_when: true
+  loop: "{{ ct_runtime_chonkcpp_files }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - ct_runtime_chonkcpp_download_models
+    - ct_runtime_chonkcpp_nfs_src | length > 0 or not ct_runtime_chonkcpp_verify_model_hash
+    - item.name in ct_runtime_chonkcpp_storage.stdout | from_json
+  notify: Restart chonk.cpp
+
+- name: Repair checksum-pinned local GGUF files with the shared artifact role
+  when:
+    - ct_runtime_chonkcpp_download_models
+    - ct_runtime_chonkcpp_verify_model_hash
+    - ct_runtime_chonkcpp_nfs_src | length == 0
+    - ct_runtime_chonkcpp_storage.stdout | from_json | length > 0
+  block:
+    - name: Confirm the mount is still present before large transfers
+      ansible.builtin.command:
+        argv: [mountpoint, -q, "{{ ct_runtime_chonkcpp_model_mount }}"]
+      changed_when: false
+
+    - name: Reset the per-host chonk.cpp download list
+      ansible.builtin.set_fact:
+        ct_runtime_chonkcpp_downloads: []
+
+    - name: Select only the files requiring transfer
+      ansible.builtin.set_fact:
+        ct_runtime_chonkcpp_downloads: >-
+          {{ ct_runtime_chonkcpp_downloads + [{
+            'url': ct_runtime_chonkcpp_mirror_url.rstrip('/') ~ '/' ~ item.name,
+            'dest': ct_runtime_chonkcpp_model_dir ~ '/' ~ item.name,
+            'checksum': 'sha256:' ~ item.sha256
+          }] }}
+      loop: "{{ ct_runtime_chonkcpp_files }}"
+      when: item.name in ct_runtime_chonkcpp_storage.stdout | from_json
+      no_log: true
+
+    - name: Stage root-owned GGUF files with the shared artifact role
+      vars:
+        ct_model_artifacts: "{{ ct_runtime_chonkcpp_downloads }}"
+        ct_model_artifacts_owner: root
+        ct_model_artifacts_group: root
+        ct_model_artifacts_use_proxy: false
+        ct_model_artifacts_timeout: "{{ ct_runtime_chonkcpp_download_timeout }}"
+        ct_model_artifacts_notify: [Restart chonk.cpp]
+      block:
+        - name: Guard against extra vars redirecting downloads or restart notifications
+          ansible.builtin.assert:
+            that:
+              - ct_model_artifacts == ct_runtime_chonkcpp_downloads
+              - ct_model_artifacts_owner == 'root' and ct_model_artifacts_group == 'root'
+              - ct_model_artifacts_notify == ['Restart chonk.cpp']
+          no_log: true
+
+        - name: Download and verify GGUF artifacts
+          ansible.builtin.include_role:
+            name: ktooi.pve_inference.ct_model_artifacts
+
+- name: Check model readability under the service account
+  ansible.builtin.command:
+    argv: [test, -r, "{{ ct_runtime_chonkcpp_model_dir }}/{{ item.name }}"]
+  become: true
+  become_user: "{{ ct_runtime_chonkcpp_user }}"
+  changed_when: false
+  loop: "{{ ct_runtime_chonkcpp_files }}"
+  loop_control:
+    label: "{{ item.name }}"

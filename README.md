@@ -73,6 +73,12 @@ flowchart TD
     G2 --> M2[(shared launcher vars)]
     H --> N[(vLLM systemd service)]
     J --> O[(Validation result)]
+    ChonkPlay[playbooks/runtime_chonkcpp.yml] --> Chonk[role: ct_runtime_chonkcpp]
+    ChonkStorage[playbooks/chonkcpp_storage.yml] --> ModelNFS[role: model_nfs]
+    Chonk --> ModelNFS
+    Chonk --> G
+    Chonk --> H2
+    Chonk --> ChonkSvc[(chonk.cpp systemd service)]
 ```
 
 ---
@@ -419,6 +425,13 @@ Set at least one of the following in `group_vars/ct_targets.yml`:
 
 If both `ct_instance_password` and `ct_instance_pubkey` are set, you can use either method.
 
+If `pam_systemd.so` causes login delays on a Debian or Ubuntu CT, set
+`ct_runtime_common_disable_pam_systemd: true` in its host variables or in
+`inventory/group_vars/ct_targets.yml` for all affected CTs. The default is
+`false`. All runtime playbooks share this setting. For an existing CT, use
+[`playbooks/ct_pam_systemd.yml`](playbooks/ct_pam_systemd.yml) to apply it separately.
+Review the [login effects and rollback steps](roles/ct_runtime_common/README.md#optional-pam_systemd-workaround) first.
+
 ### Troubleshooting: `CT <vmid> already exists on node`
 
 For `state: present`, the role accepts an existing-CT error only after
@@ -530,6 +543,8 @@ Detailed role docs:
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
 - [`roles/ct_runtime_tgi/README.md`](roles/ct_runtime_tgi/README.md)
 - [`roles/ct_runtime_ollama/README.md`](roles/ct_runtime_ollama/README.md)
+- [`roles/ct_runtime_chonkcpp/README.md`](roles/ct_runtime_chonkcpp/README.md)
+- [`roles/model_nfs/README.md`](roles/model_nfs/README.md)
 - [`roles/ct_validate/README.md`](roles/ct_validate/README.md)
 
 ---
@@ -546,6 +561,8 @@ Detailed role docs:
 - `playbooks/runtime_sglang.yml`
 - `playbooks/runtime_tgi.yml`
 - `playbooks/runtime_ollama.yml`
+- `playbooks/runtime_chonkcpp.yml`
+- `playbooks/chonkcpp_storage.yml`
 - `playbooks/validate.yml`
 
 ---
@@ -615,3 +632,15 @@ before execution. See [recovery steps](docs/sdcpp-deployment.md#recover-from-226
 deployment tests.** [ADR-006](adr/adr-006-sdcpp-runtime.md) remains Proposed until
 CUDA build, model generation/editing, per-GPU memory, LLM co-residency and
 lifecycle results are recorded. This status is distinct from local code checks.
+
+## chonk.cpp
+
+Use [the chonk.cpp role](roles/ct_runtime_chonkcpp/README.md) to serve NemoChonk
+Nano GGUF with one NVIDIA GPU and host RAM. The [512K trial](examples/chonkcpp/nemochonk-nano-512k.yml)
+uses V3sr's community Q8_0-MXFP4 conversion. Check the dedicated model mount
+and physical PVE pool space first. GPU acceptance is pending.
+
+Use the [NFS settings](examples/chonkcpp/nfs.yml) for a pre-staged share.
+Mount it on PVE and bind it into the CT or mount it directly in a capable CT.
+GGUF downloads and SHA-256 checks are independently configurable.
+See [storage setup](examples/chonkcpp/README.md).

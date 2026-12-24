@@ -1,0 +1,98 @@
+---
+- name: Require an explicit VMID, slot and dedicated paths
+  ansible.builtin.assert:
+    that:
+      - ct_instance_model_vmid is integer and 100 <= ct_instance_model_vmid <= 999999999
+      - ct_instance_model_slot is string and ct_instance_model_slot is match('^mp([0-9]|[12][0-9]|30)\Z')
+      - ct_instance_model_target is string and ct_instance_model_target is match('^(/[a-zA-Z0-9_.+-]+){2,}\Z')
+      - "'.' not in ct_instance_model_target.split('/') and '..' not in ct_instance_model_target.split('/')"
+      - ct_instance_model_host_path is string and ct_instance_model_host_path.startswith('/mnt/')
+      - model_nfs_path == ct_instance_model_host_path
+      - model_nfs_read_only is boolean
+    fail_msg: Select a numeric CT VMID, mp0 through mp30, a dedicated host directory under /mnt/ and a guest path such as /mnt/models.
+
+- name: Read mount assignments of the local CT
+  ansible.builtin.command:
+    argv: [pct, config, "{{ ct_instance_model_vmid }}"]
+  register: ct_instance_model_config
+  changed_when: false
+  check_mode: false
+
+- name: Refuse occupied slots or colliding guest mounts
+  ansible.builtin.set_fact:
+    ct_instance_model_bind_needed: >-
+      {{ ct_instance_model_config.stdout | ktooi.pve_inference.model_bind_required(
+          ct_instance_model_slot, ct_instance_model_host_path, ct_instance_model_target, model_nfs_read_only) }}
+
+- name: Read CT power state
+  ansible.builtin.command:
+    argv: [pct, status, "{{ ct_instance_model_vmid }}"]
+  register: ct_instance_model_status
+  changed_when: false
+  check_mode: false
+
+- name: Require a planned shutdown before attaching a new bind
+  ansible.builtin.assert:
+    that:
+      - "not ct_instance_model_bind_needed or ct_instance_model_status.stdout == 'status: stopped' or ansible_check_mode"
+    fail_msg: Schedule a shutdown of CT {{ ct_instance_model_vmid }} before adding the model mount. No changes made.
+
+- name: Check that a running CT already sees the configured NFS bind
+  ansible.builtin.command:
+    argv:
+      - pct
+      - exec
+      - "{{ ct_instance_model_vmid }}"
+      - "--"
+      - findmnt
+      - -rn
+      - -M
+      - "{{ ct_instance_model_target }}"
+      - -S
+      - "{{ model_nfs_src }}"
+      - -t
+      - nfs,nfs4
+      - -O
+      - "{{ 'ro' if model_nfs_read_only else 'rw' }}"
+  changed_when: false
+  check_mode: false
+  when: "not ct_instance_model_bind_needed and ct_instance_model_status.stdout == 'status: running'"
+
+- name: Provision the model export on the PVE host
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.model_nfs
+
+- name: Create the CT startup drop-in directory
+  ansible.builtin.file:
+    path: "/etc/systemd/system/pve-container@{{ ct_instance_model_vmid }}.service.d"
+    state: directory
+    mode: '0755'
+
+- name: Require the NFS export before starting this CT
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/pve-container@{{ ct_instance_model_vmid }}.service.d/model-nfs.conf"
+    mode: '0644'
+    content: |
+      [Unit]
+      RequiresMountsFor={{ model_nfs_path }}
+      After=network-online.target
+
+      [Service]
+      ExecStartPre=/usr/bin/findmnt -rn -M {{ model_nfs_path }} -S {{ model_nfs_src }} -t nfs,nfs4 -O {{ 'ro' if model_nfs_read_only else 'rw' }}
+  register: ct_instance_model_guard
+
+- name: Load the CT startup guard
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: ct_instance_model_guard.changed and not ansible_check_mode
+
+- name: Attach the model mount to the stopped CT
+  ansible.builtin.command:
+    argv:
+      - pct
+      - set
+      - "{{ ct_instance_model_vmid }}"
+      - "--{{ ct_instance_model_slot }}"
+      - "{{ ct_instance_model_host_path }},mp={{ ct_instance_model_target }}{{ ',ro=1' if model_nfs_read_only else '' }}"
+  when: ct_instance_model_bind_needed
+  changed_when: true

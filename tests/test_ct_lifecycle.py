@@ -92,11 +92,11 @@ class CtLifecycleTests(unittest.TestCase):
         return [reset, task]
 
     def prepare(self):
-        return self.guard('target_node.yml', 'Validate the target node before NVIDIA CT lifecycle changes')
+        return self.guard('target_node.yml', 'Validate the PVE node before host-side CT changes')
 
     def configure(self):
         guard = self.guard('validate_ct_config.yml',
-                           'Validate the local CT configuration before applying NVIDIA passthrough')
+                           'Validate the local CT configuration before host-side changes')
         writer = self.source_task('Configure NVIDIA device passthrough in LXC config')
         writer['ansible.builtin.blockinfile']['path'] = str(self.lxc / '{{ ct_instance_vmid }}.conf')
         return [guard, writer, {'ansible.builtin.debug': {'msg': 'CT_CONFIGURED'}}]

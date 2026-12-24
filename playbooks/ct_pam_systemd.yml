@@ -1,0 +1,11 @@
+---
+- name: Apply only the CT pam_systemd login setting
+  hosts: ct_targets
+  become: true
+  gather_facts: true
+  gather_subset: ['!all', 'min']
+  tasks:
+    - name: Manage PAM without deploying a runtime
+      ansible.builtin.import_role:
+        name: ktooi.pve_inference.ct_runtime_common
+        tasks_from: pam_systemd
