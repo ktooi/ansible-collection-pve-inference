@@ -16,6 +16,26 @@ This role can consume shared values from `ct_runtime_launcher_common`, while run
     - role: ktooi.pve_inference.ct_runtime_vllm
 ```
 
+### Qwen4
+
+See [the Qwen4 deployment guide](../../examples/vllm/README.md) for shared
+RTX 3090s (RadixArk or NVIDIA NVFP4), four idle cards (BF16) and one datacenter GPU
+(FP8). The examples use a separate venv and service. For the example model
+IDs or a `qwen4` parser, the CUDA role checks model and parser registration
+and the visible GPU count before changing the service. The shared profile
+checks free VRAM on the first TP × PP visible GPUs when the service is
+inactive. After startup it checks the advertised context for `qwen4`
+(256K by default). The [NVIDIA override](../../examples/vllm/README.md#nvidia-nvfp4-at-512k)
+requests 512K and checks the checkpoint behind the alias. Pass the base
+profile after any package overrides with `-e @file` to clear inherited
+`ct_runtime_vllm_version` and `ct_runtime_vllm_torch_package` pins for this
+deployment. Custom nightly profiles must set both to `""` when overriding
+pins. Leave the nightly commit empty for the usual pip path.
+
+The shared RTX 3090 example uses a [separate, pinned HF tokenizer](../../examples/vllm/README.md#tokenizer-for-the-shared-rtx-3090-profile)
+with checkpoint Python disabled. In that profile, set `qwen4_tokenizer_dir`
+to use a local processor snapshot alongside the model weights.
+
 ### Tuning example
 ```yaml
 ct_runtime_vllm_model: "Qwen/Qwen3.5-27B"
@@ -94,6 +114,7 @@ flowchart TD
 | `ct_runtime_vllm_tensor_parallel_size` | Tensor parallel size | `1` | Integer `>=1` |
 | `ct_runtime_vllm_pipeline_parallel_size` | Pipeline parallel size | `1` | Integer `>=1` |
 | `ct_runtime_vllm_gpu_memory_utilization` | GPU memory utilization ratio | `0.9` | Float `0.1..1.0` |
+| `ct_runtime_vllm_qwen4_headroom_mib` | Extra free VRAM required per GPU above the utilization target for Qwen4 cold starts | `0` | Integer MiB, zero disables this check |
 | `ct_runtime_vllm_dtype` | Weights/compute dtype | `auto` | `auto`, `float16`, `bfloat16`, etc. |
 | `ct_runtime_vllm_kv_cache_dtype` | KV cache dtype | `auto` | `auto`, `fp8`, etc. |
 | `ct_runtime_vllm_max_model_len` | Max model context length | `8192` | Integer `>=1` |
@@ -129,6 +150,14 @@ flowchart TD
 | `ct_runtime_vllm_hf_token` | Hugging Face Hub token exported as `HF_TOKEN` | `""` | Empty or token string (prefer Ansible Vault) |
 | `ct_runtime_vllm_extra_args` | Extra CLI args | `""` | String |
 | `ct_runtime_vllm_version` | Pin version (optional) | `""` | Empty or semantic version string |
+| `ct_runtime_vllm_nightly_commit` | Install a CUDA 13.2 build from the official per-commit index with uv. Requires core without audio, vLLM or torch pins. | `""` | Empty or a full lowercase commit SHA |
+| `ct_runtime_vllm_uv_version` | uv release for the nightly installation | `0.13.9` | Three-part release number |
+| `ct_runtime_vllm_engine_ready_timeout` | Set `VLLM_ENGINE_READY_TIMEOUT_S` for slow engine starts | `0` | Seconds, zero keeps the upstream default |
+| `ct_runtime_vllm_check_ready` | Flush pending changes, check local `/health` and require the expected ID in `/v1/models` | `false` | Boolean, requires unauthenticated local API access |
+| `ct_runtime_vllm_check_model_root` | During readiness checks require the expected ID's `root` in `/v1/models` to match `ct_runtime_vllm_model` exactly | `false` | Boolean, for servers reporting the Hub ID or local path |
+| `ct_runtime_vllm_check_model_len` | During readiness checks require the expected model to advertise at least `ct_runtime_vllm_max_model_len` in `/v1/models` | `false` | Boolean, requires a positive numeric token count when enabled |
+| `ct_runtime_vllm_readiness_retries` | Additional health check attempts | `120` | Positive integer |
+| `ct_runtime_vllm_readiness_delay` | Delay between attempts | `5` | Nonnegative seconds |
 | `ct_runtime_vllm_torch_package` | Optional pinned torch package reinstalled **after** vLLM install (for CUDA/driver alignment) | `""` | Empty or pip requirement string (e.g. `torch==2.6.0`) |
 | `ct_runtime_vllm_torch_extra_index_url` | Optional extra index URL for `ct_runtime_vllm_torch_package` | `""` | Empty or URL (e.g. `https://download.pytorch.org/whl/cu124`) |
 | `ct_runtime_vllm_torch_backend` | Informational compatibility hint only (not passed to `vllm serve`) | `""` | Empty or backend string (e.g. `cu129`) |

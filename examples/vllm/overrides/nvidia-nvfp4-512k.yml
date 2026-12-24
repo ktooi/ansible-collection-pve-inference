@@ -1,0 +1,9 @@
+---
+# Apply AFTER qwen4-35b-a3b-rtx3090-shared.yml. Reuses vllm-qwen4.service.
+# Reserve 65% of each GPU plus the shared profile's 1 GiB cold-start margin.
+ct_runtime_vllm_model: nvidia/Qwen4-35B-A3B-NVFP4
+qwen4_model_revision: "00b1f612ea8c24739c2fc38d010d92ce54349e22"
+ct_runtime_vllm_gpu_memory_utilization: 0.65
+ct_runtime_vllm_max_model_len: 524288
+# Both checkpoints advertise the same API alias, qwen4.
+ct_runtime_vllm_check_model_root: true

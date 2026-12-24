@@ -526,6 +526,58 @@ Role 詳細:
 
 MIT
 
+## vLLM で Qwen4 を使う
+
+[Qwen4 の導入手順](examples/vllm/README.md) から、環境に合う設定を 1 つ選びます。
+
+- RTX 3090 × 4 を他のモデルと共有する場合は [RadixArk の NVFP4 構成](examples/vllm/qwen4-35b-a3b-rtx3090-shared.yml)
+  を試せます。第三者が量子化した重みを Marlin で使い、テキストのみ、入出力合計
+  256K（262,144 トークン）、同時実行 1 件で起動します。長い入力は最大 2,048 トークンずつ
+  処理します。各 GPU の総容量の 50%（約 12 GiB）を目標にし、
+  起動前に各 GPU でさらに 1 GiB の余裕があるか確認します。既に Qwen4 が稼働中なら
+  この空き容量の確認を省きます。CT の RAM にも N-gram テーブルと実行用の空きが必要です。
+  起動後は `/v1/models` で `qwen4` の `max_model_len` が 262,144 以上か確認します。
+  実際に 256K を収容できるかは起動ログの KV キャッシュ容量と実機での推論で確認してください。
+- 同じ 4 枚で [NVIDIA 版 NVFP4 を 512K で試す手順](examples/vllm/README.md#nvidia-nvfp4-at-512k)
+  では、上の共有構成の後に `-e @examples/vllm/overrides/nvidia-nvfp4-512k.yml` を渡します。
+  同じサービスを切り替え、各 GPU の 65% と起動時の余裕 1 GiB を見込みます。
+  重みの追加前に PVE 側の物理プールの空きを確認してください。起動後はモデル ID に加え
+  `root` が NVIDIA 版の ID または指定したローカルパスと一致し、`max_model_len` が
+  524,288 以上であることを検査します。確認後に OpenCode の `limit.context` を 524288 にします。
+- RTX 3090 × 4 を専有できる場合は [公式 BF16 構成](examples/vllm/qwen4-35b-a3b.yml)
+  を試せます。重みに約 72.7 GB の VRAM、N-gram テーブルに約 41 GB の RAM が必要です。
+- H100/H200 など 1 枚向けには [公式 FP8 構成](examples/vllm/qwen4-35b-a3b-fp8.yml) があります。
+
+共有 RTX 3090 用の設定例では、チェックポイントの Python コードを実行せずに
+[Hugging Face の互換 tokenizer](examples/vllm/README.md#tokenizer-for-the-shared-rtx-3090-profile)
+を `--tokenizer-mode hf` で使います。以前の設定例で `Couldn't instantiate the backend tokenizer`
+が出た場合は `ct_runtime_vllm_extra_args` を更新してください。ローカルで使う場合は、
+重みのパスを `ct_runtime_vllm_model`、互換 tokenizer のディレクトリを
+`qwen4_tokenizer_dir` に指定します。
+
+[OpenCode v1 の設定例](examples/vllm/opencode-v1.json) は共有 RTX 3090 用の 256K 構成に
+対応しています。クライアント側で [SSH トンネルを開き](examples/vllm/README.md#opencode-v1)、
+プロジェクト直下の `opencode.json` に設定すると `vllm-qwen4/qwen4` を利用できます。
+推論の既定値は `off` です。`Unexpected reasoning effort none` が出る場合は、
+`provider.vllm-qwen4.models.qwen4` 内の `options` と `variants` を設定例に合わせて置き換えてください。
+旧設定の `reasoningEffort` が残っていると `chat_template_kwargs.reasoning_effort` より優先されます。
+vLLM の再起動は不要です。
+
+4 枚構成で PyTorch が 2 枚しか認識しない場合は [GPU の確認手順](examples/vllm/README.md#when-pytorch-sees-only-two-of-four-gpus)
+を参照してください。PVE 側の CT 定義で `ct_instance_nvidia_gpus` を省略すると、自動パススルーの
+対象は GPU 0・1 に限られます。`/dev/nvidia2` などが存在しても、開く際に `EPERM` が出る場合は
+PVE 側で各 GPU のマウントと cgroup のデバイス許可を確認してください。`nvidia-smi` がなくても
+上の手順で確認できます。管理ブロック変更時は既定で CT が再起動します。
+
+公式モデル向けの 2 構成では `--trust-remote-code` を指定しています。コードとリビジョンを
+確認してから利用してください。全構成で専用の仮想環境に vLLM の nightly を導入し、
+`127.0.0.1:8200` でモデル ID `qwen4` を確認します。実機での推論は未検証です。
+
+nightly では vLLM と PyTorch の組み合わせを自動で選びます。設定例を最後の
+`-e @ファイル名` として渡すと、インベントリのバージョン固定を今回の実行だけ解除できます。
+以前の設定例をコピーして使っている場合は、Qwen4 用の変数ファイルで
+`ct_runtime_vllm_version` と `ct_runtime_vllm_torch_package` を両方とも空文字 `""` にしてください。
+
 ## vLLM: STT・話者分離・画像/動画生成
 
 `ct_runtime_vllm` は通常の vLLM による文字起こし・対応モデルでの話者分離付き文字起こし、

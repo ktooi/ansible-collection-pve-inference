@@ -15,6 +15,9 @@
 - name: Validate LoRA settings before runtime deployment
   ansible.builtin.import_tasks: lora_settings.yml
 
+- name: Check vLLM wheel source and readiness settings
+  ansible.builtin.import_tasks: serving_settings.yml
+
 - name: Validate vLLM resolver options
   ansible.builtin.assert:
     that:
@@ -809,6 +812,15 @@
     - ct_runtime_vllm_device == "cuda"
     - ct_runtime_vllm_require_nvcc
 
+- name: Install a commit-specific CUDA build of vLLM
+  ansible.builtin.import_tasks: nightly.yml
+  environment: >-
+    {{ {'RES_OPTIONS': ct_runtime_vllm_resolver_options | trim}
+       if ct_runtime_vllm_resolver_options | trim else {} }}
+  when:
+    - ct_runtime_vllm_nightly_commit | length > 0
+    - not ansible_check_mode
+
 # Resolve core/audio/Omni dependencies together before applying an explicit torch pin.
 - name: Install vLLM and optional modality dependencies together
   ansible.builtin.pip:
@@ -823,6 +835,7 @@
       }}
     state: "{{ ct_runtime_vllm_pip_state }}"
     virtualenv: "{{ ct_runtime_vllm_venv }}"
+  when: ct_runtime_vllm_nightly_commit == ''
   notify: Restart vllm
 
 # Purpose: Reinstall pinned torch package after vLLM install (optional) を行い、vLLM ランタイムの前提条件・設定整合性を段階的に満たす。
@@ -937,6 +950,16 @@
     - ct_runtime_vllm_device == "cuda"
     - ct_runtime_vllm_require_torch_cuda_available
 
+- name: Verify Qwen4 support before configuring the service
+  ansible.builtin.import_tasks: qwen4.yml
+  when:
+    - not ansible_check_mode
+    - ct_runtime_vllm_device == 'cuda'
+    - >-
+      ct_runtime_vllm_tool_call_parser == 'qwen4' or ct_runtime_vllm_reasoning_parser == 'qwen4' or
+      ct_runtime_vllm_model in ['Qwen/Qwen4-35B-A3B', 'Qwen/Qwen4-35B-A3B-FP8',
+                                'RadixArk/Qwen4-35B-A3B-NVFP4', 'nvidia/Qwen4-35B-A3B-NVFP4']
+
 - name: Deploy managed model and LoRA artifacts
   ansible.builtin.include_role:
     name: ktooi.pve_inference.ct_model_artifacts
@@ -983,9 +1006,17 @@
     - Reload systemd
     - Restart vllm
 
+- name: Apply pending unit and model changes before probing vLLM
+  ansible.builtin.meta: flush_handlers
+  when: ct_runtime_vllm_check_ready and not ansible_check_mode
+
 # Purpose: Enable and start vLLM service を行い、vLLM ランタイムの前提条件・設定整合性を段階的に満たす。
 - name: Enable and start vLLM service
   ansible.builtin.service:
     name: "{{ ct_runtime_vllm_service_name }}"
     enabled: true
     state: started
+
+- name: Verify the configured vLLM API and served model
+  ansible.builtin.import_tasks: readiness.yml
+  when: ct_runtime_vllm_check_ready and not ansible_check_mode
