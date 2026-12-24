@@ -60,6 +60,11 @@ flowchart TD
 
     I[playbooks/validate.yml] --> J[role: ct_validate]
 
+    LightPlay[playbooks/runtime_lightx2v.yml] --> Light[role: ct_runtime_lightx2v]
+    Light --> G
+    Light --> H2
+    Light --> LightAPI[(RelayVSR task API)]
+
     C --> K[(PVE host GPU ready)]
     E --> L[(CT exists)]
     G --> M[(CT common runtime ready)]
@@ -497,6 +502,7 @@ Role 詳細:
 - [`roles/ct_runtime_muse_inference/README.md`](roles/ct_runtime_muse_inference/README.md)
 - [`roles/ct_runtime_sdcpp/README.md`](roles/ct_runtime_sdcpp/README.md)
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
+- [`roles/ct_runtime_lightx2v/README.md`](roles/ct_runtime_lightx2v/README.md)
 - [`roles/ct_runtime_tgi/README.md`](roles/ct_runtime_tgi/README.md)
 - [`roles/ct_runtime_ollama/README.md`](roles/ct_runtime_ollama/README.md)
 - [`roles/ct_runtime_chonkcpp/README.md`](roles/ct_runtime_chonkcpp/README.md)
@@ -514,6 +520,7 @@ Role 詳細:
 - `playbooks/runtime_muse_inference.yml`
 - `playbooks/runtime_sdcpp.yml`
 - `playbooks/runtime_sglang.yml`
+- `playbooks/runtime_lightx2v.yml`
 - `playbooks/runtime_tgi.yml`
 - `playbooks/runtime_ollama.yml`
 - `playbooks/runtime_chonkcpp.yml`
@@ -565,6 +572,15 @@ Git LFS でクローンしたモデルを [LAN 内の HTTP サーバーから取
 ```sh
 ansible-playbook -i inventory.ini playbooks/runtime_muse_inference.yml --limit muse-ct
 ```
+
+## LightX2V RelayVSR
+
+[LightX2V Role](roles/ct_runtime_lightx2v/README.md) は CT 内の動画を超解像処理します。
+[ネイティブ 2 倍版](examples/lightx2v/relayvsr-x2.yml) と
+[公式 4 倍版](examples/lightx2v/relayvsr-x4.yml) を選択できます。
+GPU 1 枚でのブロック単位の CPU オフロード、または 2 枚でのシーケンス並列に対応します。
+入力動画のパスは CT 内の絶対パスです。API は認証がないため、初期設定ではループバックでのみ待ち受けます。
+GPU 実機での動作は未検証です。
 
 ## stable-diffusion.cpp: native 画像 API バックエンド
 

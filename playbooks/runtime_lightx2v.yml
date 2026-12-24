@@ -1,0 +1,6 @@
+---
+- name: Deploy LightX2V RelayVSR in an NVIDIA CT
+  hosts: ct_targets
+  become: true
+  roles:
+    - role: ktooi.pve_inference.ct_runtime_lightx2v

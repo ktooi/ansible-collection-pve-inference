@@ -8,6 +8,7 @@
 | 9.1.x  | NVIDIA | [Muse Inference](../roles/ct_runtime_muse_inference/README.md) | Deployment pending | Glimmer 1.5/1.0 CUDA wheel, driver supporting CUDA 13.2 |
 | 9.1.x  | NVIDIA | SGLang  | Planned     | Role available; validation in progress |
 | 9.1.x  | NVIDIA | TGI     | Planned     | Role available; validation in progress |
+| 9.1.x  | NVIDIA | [LightX2V](../roles/ct_runtime_lightx2v/README.md) | Deployment pending | [ADR-010](../adr/adr-010-lightx2v-relayvsr.md) · RelayVSR 2×/4×, one or two GPUs |
 | 9.1.x  | NVIDIA | Ollama  | Planned     | Role available; validation in progress |
 | 9.1.x  | AMD    | vLLM    | Planned     | Future extension |
 | 9.2.x  | NVIDIA | stable-diffusion.cpp | Deployment pending | Native role and pinned P-H3 example; proposed RTX 3090 x4 trial |

@@ -1,0 +1,58 @@
+---
+- name: Render RelayVSR startup settings
+  ansible.builtin.template:
+    src: relayvsr.json.j2
+    dest: "{{ ct_runtime_lightx2v_install_dir }}/relayvsr.json"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart LightX2V
+
+- name: Install the LightX2V systemd unit
+  ansible.builtin.template:
+    src: lightx2v.service.j2
+    dest: "/etc/systemd/system/{{ ct_runtime_lightx2v_service_name }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart LightX2V
+
+- name: Apply changes before probing RelayVSR
+  ansible.builtin.meta: flush_handlers
+
+- name: Start and enable LightX2V
+  ansible.builtin.systemd_service:
+    name: "{{ ct_runtime_lightx2v_service_name }}"
+    state: started
+    enabled: true
+
+- name: Wait for the LightX2V worker to accept tasks
+  ansible.builtin.uri:
+    url: "{{ ct_runtime_lightx2v_api }}/service/status"
+    use_proxy: false
+    use_netrc: false
+    follow_redirects: none
+    timeout: 5
+  register: ct_runtime_lightx2v_status
+  until:
+    - ct_runtime_lightx2v_status.status | default(0) == 200
+    - ct_runtime_lightx2v_status.json.service_status | default('') in ['idle', 'busy']
+  retries: "{{ ct_runtime_lightx2v_readiness_retries }}"
+  delay: "{{ ct_runtime_lightx2v_readiness_delay }}"
+
+- name: Read the active LightX2V model metadata
+  ansible.builtin.uri:
+    url: "{{ ct_runtime_lightx2v_api }}/service/metadata"
+    use_proxy: false
+    use_netrc: false
+    follow_redirects: none
+  register: ct_runtime_lightx2v_metadata
+
+- name: Check the loaded RelayVSR model, worker count and queue
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_lightx2v_metadata.json.model_cls == ct_runtime_lightx2v_model_cls
+      - ct_runtime_lightx2v_metadata.json.model_path == ct_runtime_lightx2v_model_dir
+      - ct_runtime_lightx2v_metadata.json.nproc_per_node == ct_runtime_lightx2v_gpu_indices | length
+      - ct_runtime_lightx2v_status.json.queue_size == ct_runtime_lightx2v_max_queue_size
+    fail_msg: LightX2V reported an unexpected model, directory, GPU count or queue size. Check the listener and journal.

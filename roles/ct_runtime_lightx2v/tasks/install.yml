@@ -1,0 +1,80 @@
+---
+- name: Create the root-owned LightX2V installation directory
+  ansible.builtin.file:
+    path: "{{ ct_runtime_lightx2v_install_dir }}"
+    owner: root
+    group: root
+    mode: '0755'
+    state: directory
+
+- name: Fetch the LightX2V 0.6.1 release
+  ansible.builtin.git:
+    repo: https://github.com/ModelTC/LightX2V.git
+    dest: "{{ ct_runtime_lightx2v_install_dir }}/src"
+    version: '0.6.1'
+    depth: 1
+    single_branch: true
+    recursive: false
+    update: false
+  notify: Restart LightX2V
+
+- name: Confirm the checked out commit independently of the package version
+  ansible.builtin.command:
+    argv: [git, -C, "{{ ct_runtime_lightx2v_install_dir }}/src", rev-parse, HEAD]
+  register: ct_runtime_lightx2v_head
+  changed_when: false
+  failed_when: ct_runtime_lightx2v_head.rc != 0 or ct_runtime_lightx2v_head.stdout != ct_runtime_lightx2v_revision
+
+- name: Install the RelayVSR launcher and dependency list
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ ct_runtime_lightx2v_install_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop: [serve.py, requirements.txt]
+  notify: Restart LightX2V
+
+- name: Bootstrap uv in the isolated LightX2V virtual environment
+  ansible.builtin.pip:
+    name: uv==0.13.9
+    virtualenv: "{{ ct_runtime_lightx2v_venv }}"
+    virtualenv_command: /usr/bin/python3 -m venv
+    umask: "0022"
+    extra_args: --disable-pip-version-check
+  notify: Restart LightX2V
+
+- name: Install the RelayVSR and CUDA dependencies without retaining a second wheel cache
+  ansible.builtin.command:
+    argv:
+      - "{{ ct_runtime_lightx2v_venv }}/bin/uv"
+      - pip
+      - install
+      - --python
+      - "{{ ct_runtime_lightx2v_venv }}/bin/python"
+      - --no-cache
+      - --no-progress
+      - --requirements
+      - "{{ ct_runtime_lightx2v_install_dir }}/requirements.txt"
+  environment:
+    TMPDIR: "{{ ct_runtime_lightx2v_install_dir }}"
+    UV_HTTP_TIMEOUT: '300'
+    UV_CONCURRENT_DOWNLOADS: '4'
+  register: ct_runtime_lightx2v_dependencies
+  changed_when: ct_runtime_lightx2v_dependencies.stderr is search('(?m)^Installed [0-9]+ package')
+  notify: Restart LightX2V
+
+- name: Probe the requested GPUs, encoder and server imports as the service account before downloading models
+  ansible.builtin.command:
+    argv:
+      - "{{ ct_runtime_lightx2v_venv }}/bin/python"
+      - -I
+      - -B
+      - "{{ ct_runtime_lightx2v_install_dir }}/serve.py"
+      - --probe
+      - "{{ ct_runtime_lightx2v_gpu_indices | length }}"
+      - "{{ ct_runtime_lightx2v_video_codec }}"
+  environment: "{{ ct_runtime_lightx2v_environment }}"
+  become: true
+  become_user: "{{ ct_runtime_lightx2v_user }}"
+  changed_when: false
