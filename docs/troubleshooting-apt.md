@@ -84,8 +84,8 @@ The file path is configurable with `host_nvidia_gpu_apt_force_ipv4_config_path`.
 
 ## Repair the affected Zabbix source and rerun
 
-Run host-side commands on the original failing PVE host. The inventory alias was
-`pve-01-nas`; confirm it refers to the same machine as the diagnostic shell.
+Run host-side commands on the original failing PVE host. Replace
+`pve-node` with the inventory name for the same machine as the diagnostic shell.
 
 1. Back up the confirmed source file and edit only the Zabbix stanza:
 
@@ -138,7 +138,7 @@ Run host-side commands on the original failing PVE host. The inventory alias was
    rerun from the controller:
 
    ```bash
-   ansible-playbook -i inventory/ host_nvidia_gpu.yml -D -l pve-01-nas
+   ansible-playbook -i inventory/ host_nvidia_gpu.yml -D -l pve-node
    ```
 
 If Zabbix is no longer used, another option is to set `Enabled: no` on only its

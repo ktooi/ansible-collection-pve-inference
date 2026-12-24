@@ -75,7 +75,7 @@ validation remains a separate check on the actual PVE host.
 The user reran the host playbook with the node fix and reported:
 
 ```text
-pve-01-nas : ok=81 changed=5 unreachable=0 failed=0 skipped=30 rescued=0 ignored=0
+pve-node : ok=81 changed=5 unreachable=0 failed=0 skipped=30 rescued=0 ignored=0
 ```
 
 The dpkg precondition, DKMS/module checks, core/UVM character-device assertions,

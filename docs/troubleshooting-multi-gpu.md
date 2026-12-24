@@ -268,7 +268,7 @@ playbook from its controller directory with the count requirement:
 
 ```bash
 ansible-playbook -i inventory/ -e host_nvidia_gpu_apt_force_ipv4=true \
-  -e host_nvidia_gpu_expected_gpu_count=4 host_nvidia_gpu.yml -D -l pve-01-nas
+  -e host_nvidia_gpu_expected_gpu_count=4 host_nvidia_gpu.yml -D -l pve-node
 ```
 
 NVML mismatch detection now checks both stdout and stderr. The existing

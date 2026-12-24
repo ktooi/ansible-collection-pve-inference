@@ -68,9 +68,9 @@ df -i / /home/romuska_palo /tmp /var /usr/local
 Alternatively, the controller can use `raw`, which does not upload a Python module:
 
 ```bash
-ansible -i inventory/ pve-01-nas -b -m ansible.builtin.raw \
+ansible -i inventory/ pve-node -b -m ansible.builtin.raw \
   -a 'df -hT / /home/romuska_palo /tmp /var /usr/local'
-ansible -i inventory/ pve-01-nas -b -m ansible.builtin.raw \
+ansible -i inventory/ pve-node -b -m ansible.builtin.raw \
   -a 'df -i / /home/romuska_palo /tmp /var /usr/local'
 ```
 
@@ -119,7 +119,7 @@ After reclaiming capacity or correcting the filesystem allocation:
 
 1. Recheck free bytes and inodes and confirm the SSH user can create a temporary
    directory under its configured Ansible working directory. A controller-side
-   `ansible -i inventory/ pve-01-nas -m ansible.builtin.ping` checks normal module
+   `ansible -i inventory/ pve-node -m ansible.builtin.ping` checks normal module
    upload/execution once space is available.
 2. Verify an authenticated APT refresh with the existing IPv4 workaround.
 3. Rerun the original host playbook, retaining the IPv4 option in host inventory.
