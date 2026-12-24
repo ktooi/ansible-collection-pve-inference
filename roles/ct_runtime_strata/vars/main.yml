@@ -1,9 +1,11 @@
 ---
 # tools/packaging/nemochonk/build.py normally ships ncx under the same executable name.
-ct_runtime_strata_tag: v0.2.37
-ct_runtime_strata_revision: 7c98495a367b22cd968bb46f0a474058dbaf377b
+ct_runtime_strata_tag: v0.2.41
+ct_runtime_strata_revision: b931c30634583e5db46bb8ef95433b13d588c249
+ct_runtime_strata_engine_version: "0.1.93"
 ct_runtime_strata_packages: [acl, sudo, ca-certificates, python3, util-linux]
 ct_runtime_strata_build_packages: [build-essential, git, cmake, ninja-build]
+ct_runtime_strata_source_dir: "{{ ct_runtime_strata_home }}/source-{{ ct_runtime_strata_revision }}"
 ct_runtime_strata_build_dir: >-
   {{ ct_runtime_strata_home }}/build-{{ ct_runtime_strata_revision }}-{{ ct_runtime_strata_cuda_arch }}-{{ (ct_runtime_strata_cuda_home | hash('sha256'))[:10] }}
 ct_runtime_strata_executable: "{{ ct_runtime_strata_binary or ct_runtime_strata_build_dir ~ '/strata-nemochonk' }}"

@@ -24,6 +24,8 @@ ct_runtime_strata_port: 8310
 ct_runtime_strata_gpu_ids: [0, 1]
 ct_runtime_strata_vram_reserve_gib: 1.5
 ct_runtime_strata_context: 524288
+# Preserve full initial allocation unless the operator opts into incremental KV growth.
+ct_runtime_strata_kv_init: "{{ ct_runtime_strata_context }}"
 ct_runtime_strata_kv: q8_0
 ct_runtime_strata_mtp: false
 ct_runtime_strata_readiness_retries: 120

@@ -25,23 +25,36 @@
     - name: Fetch the Strata release without submodules or model files
       ansible.builtin.git:
         repo: https://github.com/Niko1221/Strata.git
-        dest: "{{ ct_runtime_strata_home }}/source"
+        dest: "{{ ct_runtime_strata_source_dir }}"
         version: "{{ ct_runtime_strata_tag }}"
         recursive: false
         depth: 1
         single_branch: true
+        # An annotated tag checkout can have a detached HEAD and no remote default branch.
+        update: false
       register: ct_runtime_strata_source
 
     - name: Verify the release commit before running its build
       ansible.builtin.assert:
         that: ct_runtime_strata_source.after == ct_runtime_strata_revision
+        fail_msg: >-
+          Expected {{ ct_runtime_strata_revision }} for {{ ct_runtime_strata_tag }},
+          found {{ ct_runtime_strata_source.after }} in {{ ct_runtime_strata_source_dir }}.
+
+    - name: Reject local source changes before compiling a cached checkout
+      ansible.builtin.command:
+        argv: [git, status, --porcelain]
+        chdir: "{{ ct_runtime_strata_source_dir }}"
+      changed_when: false
+      register: ct_runtime_strata_source_status
+      failed_when: ct_runtime_strata_source_status.rc != 0 or ct_runtime_strata_source_status.stdout != ''
 
     - name: Configure the native CUDA target
       ansible.builtin.command:
         argv:
           - cmake
           - -S
-          - "{{ ct_runtime_strata_home }}/source/engine/src/nemochonk"
+          - "{{ ct_runtime_strata_source_dir }}/engine/src/nemochonk"
           - -B
           - "{{ ct_runtime_strata_build_dir }}"
           - -G
@@ -55,3 +68,16 @@
       ansible.builtin.command:
         argv: [cmake, --build, "{{ ct_runtime_strata_build_dir }}", --target, strata-nemochonk, --parallel, "{{ ct_runtime_strata_build_jobs }}"]
       notify: Restart Strata Nano
+
+- name: Read the engine version of the managed Strata build
+  ansible.builtin.command:
+    argv: ["{{ ct_runtime_strata_executable }}", --version]
+  changed_when: false
+  register: ct_runtime_strata_version
+
+- name: Verify the engine version of the managed Strata build
+  ansible.builtin.assert:
+    that: ct_runtime_strata_version.stdout | trim == 'strata-nemochonk ' ~ ct_runtime_strata_engine_version
+    fail_msg: >-
+      Expected strata-nemochonk {{ ct_runtime_strata_engine_version }} for {{ ct_runtime_strata_tag }},
+      found {{ ct_runtime_strata_version.stdout | trim }} at {{ ct_runtime_strata_executable }}.

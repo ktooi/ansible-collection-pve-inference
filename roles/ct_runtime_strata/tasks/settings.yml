@@ -36,6 +36,7 @@
       - ct_runtime_strata_gpu_ids | min >= 0 and ct_runtime_strata_gpu_ids | unique | length == ct_runtime_strata_gpu_ids | length
       - ct_runtime_strata_vram_reserve_gib is number and ct_runtime_strata_vram_reserve_gib is not boolean and 0 <= ct_runtime_strata_vram_reserve_gib <= 1024
       - ct_runtime_strata_context is integer and 4096 <= ct_runtime_strata_context <= 1048576
+      - ct_runtime_strata_kv_init is integer and 256 <= ct_runtime_strata_kv_init <= ct_runtime_strata_context
       - ct_runtime_strata_kv in ['bf16', 'q8_0', 'q4_0']
       - ct_runtime_strata_mtp is boolean and ct_runtime_strata_test_generation is boolean
       - ct_runtime_strata_bind_host is match('^([0-9]{1,3}[.]){3}[0-9]{1,3}\Z') and ct_runtime_strata_bind_host.split('.') | map('int') | max < 256
@@ -44,4 +45,6 @@
       - ct_runtime_strata_download_timeout is integer and ct_runtime_strata_download_timeout > 0
       - ct_runtime_strata_readiness_retries is integer and ct_runtime_strata_readiness_retries > 0
       - ct_runtime_strata_readiness_delay is integer and ct_runtime_strata_readiness_delay > 0
-    fail_msg: Use one or two distinct CUDA indices, a valid context, an IPv4 listener and a model directory below the dedicated mount.
+    fail_msg: >-
+      Use one or two distinct CUDA indices, a valid context, kv_init between 256 and the context length,
+      an IPv4 listener and a model directory below the dedicated mount.

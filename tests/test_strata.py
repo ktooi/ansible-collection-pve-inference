@@ -20,7 +20,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 ROLE = ROOT / "roles/ct_runtime_strata"
 STORAGE = runpy.run_path(str(ROLE / "files/check_storage.py"))
-MANIFEST = yaml.safe_load((ROLE / "vars/main.yml").read_text())["ct_runtime_strata_files"]
+PINS = yaml.safe_load((ROLE / "vars/main.yml").read_text())
+MANIFEST = PINS["ct_runtime_strata_files"]
 
 
 class StorageTests(unittest.TestCase):
@@ -172,6 +173,15 @@ esac
         self.assertNotIn("restart requested", output)
         self.assertFalse(self.gets)
 
+    def test_elastic_kv_growth(self):
+        for initial in [255, 524289, "4096"]:
+            self.values["ct_runtime_strata_kv_init"] = initial
+            self.assertIn("kv_init between", self.play(False))
+        self.assertFalse(self.gets)
+        self.values["ct_runtime_strata_kv_init"] = 4096
+        self.assertIn("restart requested", self.play())
+        self.assertIn("--ctx 524288 --kv q8_0 --elastic 1 --kv-init 4096 ", self.unit.read_text())
+
     def test_fail_before_download(self):
         self.values["ct_runtime_strata_gpu_ids"] = [0, 0]
         self.assertIn("distinct CUDA indices", self.play(False))
@@ -183,7 +193,7 @@ esac
 
     @unittest.skipUnless(shutil.which("cmake") and shutil.which("ninja") and shutil.which("git"),
                          "requires Git, CMake and Ninja")
-    def test_build_native_target_from_checked_tag(self):
+    def test_upgrade_native_target_from_checked_tag(self):
         upstream = self.root / "upstream"
         source = upstream / "engine/src/nemochonk"
         source.mkdir(parents=True)
@@ -201,18 +211,54 @@ add_custom_target(strata-nemochonk
             return subprocess.check_output(["git", "-c", "user.name=fixture", "-c", "user.email=test@example.org",
                                             *args], cwd=upstream, text=True).strip()
 
+        def release(tag, version):
+            stub = self.engine.read_text().replace(
+                'case "$1" in', f'case "$1" in\n  --version) echo "strata-nemochonk {version}" ;;')
+            (source / "stub").write_text(stub)
+            git("add", ".")
+            git("commit", "-qm", tag)
+            git("tag", "-a", tag, "-m", tag)
+            return git("rev-parse", "HEAD")
+
         git("init", "-q")
-        git("add", ".")
-        git("commit", "-qm", "test target")
-        git("tag", "v0.2.37")
+        previous = release("v0.2.37", "0.1.89")
+        current = release(PINS["ct_runtime_strata_tag"], PINS["ct_runtime_strata_engine_version"])
         build = self.root / "collections/ansible_collections/ktooi/pve_inference/roles/ct_runtime_strata/tasks/build.yml"
         build.write_text(build.read_text().replace("https://github.com/Niko1221/Strata.git", upstream.as_uri()))
         (self.root / "bin").mkdir()
         (self.root / "bin/nvcc").symlink_to(self.engine)
         self.values.update(ct_runtime_strata_binary="", ct_runtime_strata_cuda_home=str(self.root),
-                           ct_runtime_strata_revision=git("rev-parse", "HEAD"))
+                           ct_runtime_strata_revision=previous, ct_runtime_strata_tag="v0.2.37",
+                           ct_runtime_strata_source_dir=str(self.root / "source"),
+                           ct_runtime_strata_engine_version="0.1.89")
         self.assertIn("restart requested", self.play())
         self.assertEqual(len(self.gets), 7)
-        self.assertIn("ExecStart=" + str(self.root / "build-"), self.unit.read_text())
+        old_unit = self.unit.read_text()
+        self.assertIn("ExecStart=" + str(self.root / f"build-{previous}-"), old_unit)
+        self.gets.clear()
+
+        # Keep the previous release intact even if the new tag points at an unexpected commit.
+        del self.values["ct_runtime_strata_source_dir"]
+        del self.values["ct_runtime_strata_tag"], self.values["ct_runtime_strata_engine_version"]
+        self.values["ct_runtime_strata_revision"] = "0" * 40
+        self.assertIn("Expected " + "0" * 40, self.play(False))
+        self.assertEqual(self.unit.read_text(), old_unit)
+        self.values["ct_runtime_strata_revision"] = current
+        self.assertIn("restart requested", self.play())
+        self.assertIn("ExecStart=" + str(self.root / f"build-{current}-"), self.unit.read_text())
+        self.assertEqual((self.root / "source/.git/HEAD").read_text().strip(), previous)
         self.assertIn("changed=0", self.play())
-        self.assertEqual(len(self.gets), 7)
+        self.assertFalse(self.gets)
+
+        # A stale executable in a managed build directory must fail before a repair download.
+        (self.model / "params.json").unlink()
+        self.values["ct_runtime_strata_engine_version"] = "0.1.89"
+        self.assertIn("Expected strata-nemochonk 0.1.89", self.play(False))
+        self.assertFalse(self.gets)
+
+        # Rebuilding for another GPU architecture must not compile a modified checkout.
+        del self.values["ct_runtime_strata_engine_version"]
+        self.values["ct_runtime_strata_cuda_arch"] = "89"
+        (self.root / f"source-{current}" / "engine/src/nemochonk/stub").write_text("changed")
+        self.assertIn("Reject local source changes", self.play(False))
+        self.assertFalse(self.gets)

@@ -16,7 +16,7 @@ Environment="LD_LIBRARY_PATH={{ ct_runtime_strata_ld_library_path }}"
 ExecStart={{ ct_runtime_strata_executable }} \
   --model {{ ct_runtime_strata_model_dir }} --served-model-name {{ ct_runtime_strata_served_model_name }} \
   --gpus {{ ct_runtime_strata_gpu_ids | length }} --gpu-ids {{ ct_runtime_strata_gpu_ids | join(',') }} \
-  --ctx {{ ct_runtime_strata_context }} --kv {{ ct_runtime_strata_kv }} --elastic 1 --kv-init {{ ct_runtime_strata_context }} \
+  --ctx {{ ct_runtime_strata_context }} --kv {{ ct_runtime_strata_kv }} --elastic 1 --kv-init {{ ct_runtime_strata_kv_init }} \
   --vram-reserve-gb {{ ct_runtime_strata_vram_reserve_gib }} --expert-profile off \
   --mtp {{ ct_runtime_strata_mtp | int }} --mtp-depth 2 --mtp-adaptive 1 \
   --host {{ ct_runtime_strata_bind_host }} --port {{ ct_runtime_strata_port }}

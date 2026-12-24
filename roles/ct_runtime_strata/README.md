@@ -12,12 +12,13 @@ and long-context acceptance are pending.
   selected CUDA ordinals. Allow host RAM for CPU experts as well as VRAM.
 - For a source build, provide a compatible CUDA development toolkit with
   nvcc and cuBLAS, plus outbound GitHub and apt access. The role installs
-  build tools and builds only the native `strata-nemochonk` target from
-  [Strata v0.2.37](https://github.com/Niko1221/Strata/tree/7c98495a367b22cd968bb46f0a474058dbaf377b/engine/src/nemochonk).
-  The [packaging script](https://github.com/Niko1221/Strata/blob/v0.2.37/tools/packaging/nemochonk/build.py#L185-L188)
+  CMake (3.24 or later required), Ninja and a C++ compiler. It builds the native `strata-nemochonk` target from
+  [Strata v0.2.41](https://github.com/Niko1221/Strata/tree/b931c30634583e5db46bb8ef95433b13d588c249/engine/src/nemochonk)
+  and checks for engine version `0.1.93` before any model transfer.
+  The [packaging script](https://github.com/Niko1221/Strata/blob/v0.2.41/tools/packaging/nemochonk/build.py#L185-L188)
   can distribute the pack-only `ncx` engine under the same executable name.
   Check for `--kv-init`, `--served-model-name` and safetensors in `--help`
-  before using a prebuilt executable. Leave an existing Strata installation in place.
+  before using a prebuilt executable. The role leaves a supplied binary in place.
 - Check `pvesm status` and `lvs -o lv_name,lv_size,data_percent,metadata_percent,lv_health_status`
   on the host. Mount a **separate filesystem** in the CT for models. Allow
   **at least 64 GiB free** for a new snapshot with the default reserve,
@@ -51,7 +52,9 @@ without proxy discovery. The staging directory and files are root-owned.
 Alternatively, mount the verified mirror directory tree read-only, set
 `ct_runtime_strata_mirror_url: ""` and point `ct_runtime_strata_model_dir`
 at the snapshot below the mount. In either mode the role reads every existing
-weight to verify SHA-256 on each run.
+weight to verify SHA-256 on each run. For a shared NFS snapshot, provision
+the mount first with [model_nfs](../model_nfs/README.md) on a permitted
+client and ensure the service account can read the files.
 
 Run on the controller from a collection checkout on the Ansible collections
 path. The target must belong to `ct_targets`. Check mode validates settings only.
@@ -62,6 +65,18 @@ cp examples/strata/nemochonk-nano-512k.yml ~/nano.yml
 ansible-playbook -i inventory/ playbooks/runtime_strata.yml --limit ct-strata -e @"$HOME/nano.yml" --check
 ansible-playbook -i inventory/ playbooks/runtime_strata.yml --limit ct-strata -e @"$HOME/nano.yml"
 ```
+
+## Upgrading an existing deployment
+
+Reapply the playbook during a maintenance window. When `ct_runtime_strata_binary`
+is empty, the role keeps each release in its own source and build directories.
+It checks the release commit and working tree before compiling. A new executable
+path triggers a service restart. The old build and checkout remain on disk.
+The model revision is unchanged, so verified shards are reused.
+
+With `ct_runtime_strata_binary` set, select the new native executable yourself.
+Use a new path for the update so the unit changes and systemd restarts the
+service. The role checks CLI capabilities and leaves version selection to you.
 
 ## Variables
 
@@ -83,16 +98,19 @@ All keys below have the prefix `ct_runtime_strata_`. See [defaults](defaults/mai
 | `gpu_ids` | `[0, 1]` | One CUDA ordinal or two distinct ordinals for pipeline splitting. |
 | `vram_reserve_gib` | 1.5 | Per-GPU headroom for expert cache sizing. This does not cap total GPU memory. |
 | `context`, `kv` | 524288, `q8_0` | Combined input/output limit and KV format (`bf16`, `q8_0`, `q4_0`). |
+| `kv_init` | `context` | Initial KV allocation in tokens, from 256 through `context`. |
 | `mtp` | false | Use the embedded speculative head at depth 2 when enabled. |
 | `readiness_retries`, `readiness_delay` | 120, 5 | Health retries and seconds between retries. |
 | `test_generation` | false | Send one short completion after the API checks. Enabled in the example. |
 
 ## Acceptance
 
-The service starts with `--elastic 1` and sets `--kv-init` equal to `--ctx`.
-This uses more VRAM up front. [Strata issue 10711](https://github.com/Niko1221/Strata/issues/10711)
-reports poor retrieval on fresh 522K requests with a small initial allocation
-on a different GPU. Test retrieval across the entire prompt on your hardware.
+By default the service maps the full context at startup. Strata
+[fixed a VRAM reserve issue in v0.2.39](https://github.com/Niko1221/Strata/issues/10711#issuecomment-7974422537)
+that affected fresh 522K requests during elastic growth. To start with a smaller
+KV cache on v0.2.41, set `ct_runtime_strata_kv_init: 4096`. The service keeps
+`--elastic 1` and the same `--ctx` limit. The engine can use the available
+VRAM for experts. Test retrieval on a fresh long request before relying on it.
 
 On the CT, check the active context, GPU count and served ID.
 

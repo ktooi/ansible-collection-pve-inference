@@ -1,4 +1,4 @@
-# ADR-008 — Native Strata serving for NemoChonk Nano
+# ADR-010 — Native Strata serving for NemoChonk Nano
 
 Status — Proposed pending GPU CT validation.
 
