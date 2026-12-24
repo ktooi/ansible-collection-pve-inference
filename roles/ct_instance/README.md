@@ -64,6 +64,8 @@ flowchart TD
 | `ct_instance_onboot` | Start on host boot | `true` | `true` / `false` |
 | `ct_instance_unprivileged` | Unprivileged CT mode | `false` | `true` / `false` |
 | `ct_instance_features` | Proxmox CT features (`map` or `list`) (applied only for unprivileged CT, or when `ct_instance_api_user` is `root@pam`) | `{'nesting': 0}` | Feature map (`{nesting: 1}`) or list (`['nesting=1']`) |
+| `ct_instance_allow_nfs_mount` | Add NFS to the privileged CT's PVE mount feature | `false` | YAML boolean |
+| `ct_instance_restart_on_nfs_mount_change` | Reboot a running CT for a pending NFS permission | `false` | YAML boolean |
 | `ct_instance_mounts` | Mount points map | `{}` | Proxmox mounts map |
 | `ct_instance_timeout` | Proxmox task wait timeout (seconds) | `600` | Integer `>=30` |
 | `ct_instance_treat_timeout_as_existing_ct` | On create-time timeout, continue only when the returned UPID confirms successful completion (`OK`/`WARN*`) and `pct status <vmid>` verifies a local CT | `true` | `true` / `false` |
@@ -224,3 +226,39 @@ storage variables to the [NFS client](../model_nfs/README.md) and guest target.
 It never stops or starts the CT. Adding a new slot requires a stopped CT.
 The PVE service drop-in blocks startup when the export is missing or incorrect.
 See the [setup and removal instructions](../../examples/chonkcpp/README.md).
+
+## Direct NFS mounts in a privileged CT
+
+Use a PVE bind for unprivileged CTs and when the guest should only see a
+specific share. For a trusted privileged CT that needs to mount NFS directly,
+add these variables to its **PVE lifecycle** Vars and rerun `ct_create.yml`.
+
+```yaml
+ct_instance_allow_nfs_mount: true
+ct_instance_restart_on_nfs_mount_change: false
+```
+
+Both options default to false. The normal creation task keeps `update: false`.
+For a new CT, `ct_instance_features` already supports `mount: nfs` when the
+API user may set it. The opt-in also handles existing CTs. It checks the local
+node and VMID, reads the effective PVE config including pending changes,
+and uses `pct set --features` with the config digest to append `nfs` while
+preserving other feature flags and filesystems. It refuses unprivileged CTs
+and explicit `lxc.apparmor.profile` overrides. A manual `unconfined` line
+disables AppArmor confinement for the CT. Review and retire that workaround
+during maintenance before opting in. The role never deletes a custom policy.
+
+For a running CT, review `pct pending <VMID>` and schedule `pct reboot <VMID>`
+on PVE. This applies **all** pending changes. Setting the restart option to
+true lets the role reboot a running CT with an unapplied NFS permission.
+The NFS option alone never starts a stopped CT. An independently enabled
+NVIDIA restart can also apply the permission. Set
+`ct_instance_restart_on_nvidia_passthrough_change: false` for a manual
+maintenance window. Verify `pct config <VMID> --current 1` before running the
+guest play. Setting the opt-in back to false stops management. To revoke
+access, unmount first, remove just `nfs` from the PVE mount feature and
+restart the CT.
+
+The permission covers **any NFS export** available to the CT, including
+writable exports. Restrict access on the server. NFS outages can block
+host I/O. See [ADR-009](../../adr/adr-009-chonkcpp.md).

@@ -58,8 +58,9 @@ For shared models use the [NFS example](../../examples/chonkcpp/nfs.yml) and
 `playbooks/chonkcpp_storage.yml` to mount the export and bind it to an
 existing CT during a planned shutdown. Alternatively, set
 `ct_runtime_chonkcpp_nfs_mount_in_ct: true` to mount it directly on an
-NFS-capable guest with the runtime play alone. Neither path changes LXC
-privileges. With an externally provisioned NFS mount, specify the exact
+NFS-capable guest. If its PVE generated AppArmor profile blocks mounts,
+prepare the privileged CT with the [host-side NFS permission](../ct_instance/README.md#direct-nfs-mounts-in-a-privileged-ct)
+and restart it first. The runtime play never changes host policy. With an externally provisioned NFS mount, specify the exact
 export and access mode and run only the runtime play.
 
 By default, deployment checks each selected GGUF against its SHA-256.

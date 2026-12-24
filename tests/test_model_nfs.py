@@ -85,6 +85,50 @@ class StorageTests(unittest.TestCase):
                 PLAN(config, "mp1", HOST, CT, True)
 
 
+class MountDiagnosticTests(unittest.TestCase):
+    profile = "lxc-9001_</var/lib/lxc>"
+    audit = ('audit: apparmor="DENIED" operation="mount" profile="lxc-9001_</var/lib/lxc>" '
+             'name="/mnt/models/" comm="mount.nfs" fstype="nfs" srcname="nas.example.invalid:/export"')
+
+    def test_exact_match_only(self):
+        match = runpy.run_path(str(ROOT / "roles/model_nfs/files/diagnose_mount.py"))["denied"]
+        self.assertTrue(match(self.audit, self.profile, CT, SRC))
+        for token in ("DENIED", 'operation="mount"', "9001", "/mnt/models", 'fstype="nfs"', SRC):
+            self.assertFalse(match(self.audit.replace(token, "other"), self.profile, CT, SRC), token)
+
+    def test_rescue_confirmed_and_unreadable_dmesg(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            role = root / "collections/ansible_collections/ktooi/pve_inference/roles/model_nfs"
+            shutil.copytree(ROOT / "roles/model_nfs", role)
+            play = root / "play.yml"
+            play.write_text("- hosts: localhost\n  gather_facts: false\n  roles: [ktooi.pve_inference.model_nfs]\n")
+            tasks = role / "tasks/main.yml"
+            steps = yaml.safe_load(tasks.read_text())
+            rescue = next(i for i, task in enumerate(steps) if "rescue" in task)
+            steps[rescue]["block"] = [{"ansible.builtin.fail": {"msg": "access denied by server"}}]
+            tasks.write_text(yaml.safe_dump(steps[rescue-1:rescue+1]))
+            probe = role / "files/diagnose_mount.py"
+            probe.write_text(probe.read_text().replace("profile = current_profile()", f"profile = {self.profile!r}"))
+            command = root / "dmesg"
+            for response, expected in ((f"echo '{self.audit}'", "denied this NFS mount locally"),
+                                       ("exit 1", "No matching local AppArmor denial")):
+                command.write_text('#!/bin/sh\ntest "$2" = --since || exit 1\necho private-audit-line\n' + response)
+                command.chmod(0o755)
+                result = subprocess.run(
+                    ["ansible-playbook", "-i", "localhost,", "-c", "local", str(play),
+                     "-e", json.dumps(dict(model_nfs_path=CT, model_nfs_src=SRC, ansible_python_interpreter=sys.executable))],
+                    env=dict(os.environ, ANSIBLE_HOME=str(root / "ansible"), PATH=f"{root}:{os.environ['PATH']}",
+                             ANSIBLE_COLLECTIONS_PATH=str(root / "collections"), ANSIBLE_NOCOLOR="1"),
+                    text=True, capture_output=True, timeout=60)
+                log = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 2, log)
+                self.assertIn(expected, log)
+                self.assertIn("access denied by server", log)
+                self.assertIn("ct_instance_allow_nfs_mount", log)
+                self.assertNotIn("private-audit-line", log)
+
+
 class HostPlayTests(unittest.TestCase):
     def test_bind_in_maintenance_window_and_reapply(self):
         with tempfile.TemporaryDirectory() as directory:

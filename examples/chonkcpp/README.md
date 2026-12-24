@@ -36,9 +36,24 @@ bind mount の内容は CT のバックアップ対象外です。移行時は�
 
 ## B. CT 内で直接マウントする
 
-NFS マウント権限のある CT で `ct_runtime_chonkcpp_nfs_mount_in_ct: true` に変更し、
-下の共通手順だけを実行します。PVE の Playbook と `ct_instance_model_*` は不要です。
-Role は CT の特権設定や AppArmor を変更しません。権限を追加できない場合は A を選びます。
+信頼できる特権 CT で、既に NFS をマウントできる場合は、`ct_runtime_chonkcpp_nfs_mount_in_ct: true`
+に変更して共通手順へ進みます。`chonkcpp_storage.yml` は実行しません。非特権 CT には A を推奨します。
+
+PVE の生成プロファイルが拒否する場合は、対象 CT の **作成用 Vars** に次を追記します。
+ランタイム用 Vars だけに書いても PVE 側には反映されません。
+
+```yaml
+ct_instance_allow_nfs_mount: true
+ct_instance_restart_on_nfs_mount_change: false
+```
+
+1. `pct config <VMID>` で特権設定と `lxc.apparmor.profile` の有無を確認します。明示したプロファイルは PVE の自動生成より優先されます。手動で `unconfined` を追加済みなら、影響を確認し、計画停止中にその回避策を解除します。Role は既存のプロファイルを変更しません。
+2. 作成時と同じインベントリ、PVE ノード、対象 CT の Vars で `playbooks/ct_create.yml` を再実行します。既存の features に `mount=nfs` を追加します。GPU 設定変更による再起動も避ける場合は `ct_instance_restart_on_nvidia_passthrough_change: false` を明示します。
+3. `pct pending <VMID>` で他の反映待ちの変更を確認し、稼働中ならメンテナンス時に PVE から `pct reboot <VMID>` を実行します。停止中なら次の起動で反映されます。`pct config <VMID> --current 1` で mount の一覧に `nfs` があることを確認します。
+4. CT 側の `ct_runtime_chonkcpp_nfs_mount_in_ct` を true にして共通手順へ進みます。
+
+許可の単位は NFS ファイルシステム全体です。接続先と読み書き権限は NAS 側でも制限してください。
+`access denied by server` が出た場合は [AppArmor の診断手順](../../roles/model_nfs/README.md#lxc-and-apparmor) で PVE の監査ログも確認します。
 
 ## 共通のデプロイと確認
 

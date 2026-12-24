@@ -1,4 +1,4 @@
-"""Plan a PVE bind without overwriting other CT mount points."""
+"""Plan model storage changes without replacing existing PVE settings."""
 
 from pathlib import PurePosixPath
 import re
@@ -36,6 +36,22 @@ def model_bind_required(config, slot, source, target, read_only):
     return not found
 
 
+def nfs_mount_features(features):
+    """Add only the nfs filesystem to a PVE features property string."""
+    parts = features.split(",") if features else []
+    mounts = [i for i, part in enumerate(parts) if part.startswith("mount=")]
+    if len(mounts) > 1 or any(not part.partition("=")[2] for part in parts):
+        raise AnsibleFilterError("Ambiguous PVE features. Inspect pct config before adding mount=nfs.")
+    if not mounts:
+        parts.append("mount=nfs")
+    else:
+        index = mounts[0]
+        allowed = re.split(r"[; ]+", parts[index].partition("=")[2])
+        if "nfs" not in allowed:
+            parts[index] = "mount=" + ";".join([*allowed, "nfs"])
+    return ",".join(parts)
+
+
 class FilterModule:
     def filters(self):
-        return {"model_bind_required": model_bind_required}
+        return {"model_bind_required": model_bind_required, "nfs_mount_features": nfs_mount_features}

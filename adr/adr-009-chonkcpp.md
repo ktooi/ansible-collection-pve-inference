@@ -36,3 +36,22 @@ requires reviewing the launcher, device listing, library dependencies and
 API contract together. Before promoting support, verify the single-GPU CT,
 memory use, long-context retrieval and an unchanged redeployment. Evaluate
 MTP separately with its matching draft.
+
+## Direct NFS mount permissions
+
+A privileged LXC guest can receive EACCES from its AppArmor policy before
+sending an NFS request. The mount helper may report a server denial.
+Keep diagnostics local to the client. Require a matching audit event to
+attribute a failure to AppArmor and otherwise direct operators to host logs.
+
+For trusted privileged guests, opt in to the PVE [mount feature](https://pve.proxmox.com/pve-docs/pct.1.html)
+in `ct_instance`. PVE [generates](https://github.com/proxmox/pve-container/blob/master/src/PVE/LXC.pm)
+a `mount fstype=nfs,` rule from `mount=nfs`. This is the filesystem type
+used by the client role even with NFS 4.1. Explicit AppArmor profiles
+override generation. Keep the generated restrictions, preserve other
+features and require a separate restart decision. The guest role must
+never change the host policy.
+
+This grants a filesystem type to the CT. It cannot restrict the server,
+export or read-only mode. Prefer a host bind when that scope is too broad
+or when the guest is unprivileged. A failed NFS client can block host I/O.

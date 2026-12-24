@@ -44,3 +44,7 @@ ct_instance_nvidia_passthrough_block: ""
 ct_instance_model_vmid: null
 ct_instance_model_slot: ""
 ct_instance_model_host_path: ""
+
+# Opt in on the PVE node only for privileged CTs that mount NFS directly.
+ct_instance_allow_nfs_mount: false
+ct_instance_restart_on_nfs_mount_change: false

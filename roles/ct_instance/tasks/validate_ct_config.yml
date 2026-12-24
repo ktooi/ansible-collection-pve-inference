@@ -1,5 +1,5 @@
 ---
-- name: Inspect the local LXC configuration before applying NVIDIA passthrough
+- name: Inspect the local LXC configuration before host-side changes
   become: true
   ansible.builtin.stat:
     path: "/etc/pve/lxc/{{ ct_instance_vmid }}.conf"
@@ -7,7 +7,7 @@
     get_mime: false
   register: ct_instance_local_config
 
-- name: Require a local LXC configuration before applying NVIDIA passthrough
+- name: Require a local LXC configuration before host-side changes
   ansible.builtin.assert:
     that:
       - ct_instance_local_config.stat.isreg | default(false)

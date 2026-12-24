@@ -25,14 +25,46 @@
     cache_valid_time: 3600
   when: not ansible_check_mode
 
-- name: Persist and mount the NFS model export
-  ansible.posix.mount:
-    path: "{{ model_nfs_path }}"
-    src: "{{ model_nfs_src }}"
-    fstype: nfs
-    opts: "{{ 'ro' if model_nfs_read_only else 'rw' }},vers={{ model_nfs_version }},hard,_netdev,nofail,nodev,nosuid,noexec"
-    state: mounted
-  register: model_nfs_mount
+- name: Record the client clock for this mount attempt
+  ansible.builtin.command:
+    argv: [date, "+%s.%6N"]
+  register: model_nfs_attempt
+  changed_when: false
+
+- name: Mount the model share and diagnose local access failures
+  block:
+    - name: Persist and mount the NFS model export
+      ansible.posix.mount:
+        path: "{{ model_nfs_path }}"
+        src: "{{ model_nfs_src }}"
+        fstype: nfs
+        opts: "{{ 'ro' if model_nfs_read_only else 'rw' }},vers={{ model_nfs_version }},hard,_netdev,nofail,nodev,nosuid,noexec"
+        state: mounted
+      register: model_nfs_mount
+  rescue:
+    - name: Check for a matching local LXC AppArmor denial if kernel logs are visible
+      ansible.builtin.command:
+        argv: [python3, -I, "-", "{{ model_nfs_attempt.stdout | default('') }}", "{{ model_nfs_path }}", "{{ model_nfs_src }}"]
+        stdin: "{{ lookup('ansible.builtin.file', 'diagnose_mount.py') }}"
+      register: model_nfs_audit
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: Preserve the original error and explain how to check the PVE host
+      ansible.builtin.fail:
+        msg: >-
+          {{ ansible_failed_result.msg | default('NFS mount failed') }}
+          {% if model_nfs_audit.stdout | default('') == 'denied' %}
+          The LXC AppArmor profile denied this NFS mount locally.
+          {% else %}
+          No matching local AppArmor denial could be confirmed. Check the export and client access.
+          In an LXC guest even "access denied by server" can be a local denial.
+          Check journalctl -k -b on the PVE node for apparmor="DENIED" operation="mount"
+          matching this CT, export and path.
+          {% endif %}
+          For a confirmed LXC denial use ct_instance_allow_nfs_mount: true on a privileged CT
+          and restart it via PVE, or use a PVE bind mount (chonkcpp_storage.yml).
 
 - name: Reload generated mount dependencies after fstab changes
   ansible.builtin.systemd_service:
