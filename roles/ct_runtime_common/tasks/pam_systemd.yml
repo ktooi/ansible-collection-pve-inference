@@ -1,0 +1,33 @@
+---
+- name: Manage pam_systemd in Debian and Ubuntu login sessions
+  when: ansible_facts['distribution'] in ct_runtime_common_pam_session_files
+  block:
+    - name: Validate the pam_systemd setting before editing PAM
+      ansible.builtin.assert:
+        that: ct_runtime_common_disable_pam_systemd is boolean
+        fail_msg: ct_runtime_common_disable_pam_systemd must be a YAML boolean.
+
+    - name: Check for a regular common-session file
+      ansible.builtin.stat:
+        path: "{{ ct_runtime_common_pam_session_files[ansible_facts['distribution']] }}"
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      register: ct_runtime_common_pam_session
+
+    # Match the module field on a single line. Keep the original rule, including
+    # indentation, arguments and comments, intact after the marker.
+    - name: Disable pam_systemd or restore only rules marked by this role
+      ansible.builtin.replace:
+        path: "{{ ct_runtime_common_pam_session.stat.path }}"
+        regexp: '^{{ ct_runtime_common_pam_prefix | regex_escape }}({{ ct_runtime_common_pam_rule }})'
+        replace: '{{ ct_runtime_common_pam_marker if ct_runtime_common_disable_pam_systemd else "" }}\g<1>'
+        backup: true
+      vars:
+        ct_runtime_common_pam_marker: '# ktooi.pve_inference disabled pam_systemd: '
+        ct_runtime_common_pam_prefix: '{{ "" if ct_runtime_common_disable_pam_systemd else ct_runtime_common_pam_marker }}'
+        ct_runtime_common_pam_rule: >-
+          (?x:[ \t]*-?session[ \t]+
+          (?:optional|required|requisite|sufficient|\[[^\]\r\n]+\])[ \t]+
+          (?:/[^ \t\r\n#]*/)?pam_systemd\.so(?=[ \t\r]|$))
+      when: ct_runtime_common_pam_session.stat.isreg | default(false)
