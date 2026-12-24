@@ -16,6 +16,7 @@ tags:
   - gpu
   - vllm
 dependencies:
+  ansible.posix: ">=1.5.4"
   community.general: ">=10.0.0"
   community.proxmox: ">=1.6.0"
 repository: https://github.com/ktooi/ansible-collection-pve-inference

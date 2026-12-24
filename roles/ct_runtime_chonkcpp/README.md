@@ -1,0 +1,153 @@
+# ct_runtime_chonkcpp
+
+Serve text chat with [V3sr/chonk.cpp v2.0.1](https://github.com/V3sr/chonk.cpp/tree/v2.0.1)
+and a single-file NemoChonk Nano GGUF. The upstream launcher configures a
+patched llama-server, keeps experts in host memory and caches hot experts
+on one selected NVIDIA GPU. The resulting API supports OpenAI clients.
+
+**GPU acceptance pending.** The [upstream Linux measurements](https://github.com/V3sr/chonk.cpp/blob/v2.0.1/docs/LINUX.md)
+report 101.90–102.99 decode tokens/s with MTP-2, 16K context and an RTX 3090.
+This collection's 512K profile starts with MTP off. See [ADR-009](../../adr/adr-009-chonkcpp.md)
+for the deployment assumptions and acceptance criteria.
+The [upstream speed tables](https://github.com/V3sr/chonk.cpp/blob/v2.0.1/docs/BENCHMARKS.md)
+use short prompts and often speculative decoding. They do not predict 512K latency.
+
+## Prerequisites
+
+- Use a Debian 13 or Ubuntu 24.04 x86-64 CT with systemd and AVX2, FMA, F16C
+  and BMI2. The release uses glibc 2.38 symbols.
+- Make a CUDA 12.8 compatible driver, `libcuda.so.1` and GPU devices
+  available to the service account. The [Linux CUDA release](https://github.com/V3sr/chonk.cpp/releases/tag/v2.0.1)
+  includes the CUDA runtime, cuBLAS and SM86 code. Allow about 3 GiB under
+  the installation directory for the archive and extracted files. No nvcc
+  or nvidia-smi is needed. The launcher receives an explicit VRAM tier.
+- Budget at least 64 GiB of RAM for the Q8 target with additional room for
+  other workloads. The role checks a numeric cgroup v2 memory limit against
+  the launcher's weight size plus 1 GiB estimate. The launcher also checks
+  current available memory at startup. Test with an idle GPU first.
+- Provide a separate mounted filesystem in the CT. Check `pvesm status` and
+  thin-pool data and metadata usage on the host before downloading. The
+  guest sees logical free space only. Allow at least 55 GiB free for a fresh
+  Q8 download or 57 GiB with MTP, including the default reserve. Provide
+  extra physical headroom for other guests and snapshots.
+
+## Model files
+
+The default target is the [V3sr community conversion](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF)
+with a Q8_0 trunk and MXFP4 experts. The launcher needs GGUF. Mistral's
+original sharded safetensors cannot be passed directly. The [default pins](defaults/main.yml)
+come from the [release README](https://github.com/V3sr/chonk.cpp/blob/v2.0.1/README.md#quickstart).
+SHA-256 checks identify the published files. They provide no assurance about
+the conversion process or model behavior.
+
+On the mirror machine, set `webroot` to the directory exposed by the HTTP server.
+The first file is required. Fetch the draft only if enabling MTP.
+
+```bash
+webroot=/srv/www
+repo=V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF
+dest="$webroot/huggingface.co/$repo"
+hf download "$repo" NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf --local-dir "$dest"
+# Optional
+hf download "$repo" mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf --local-dir "$dest"
+```
+
+Use the actual directory URL in the [512K example](../../examples/chonkcpp/nemochonk-nano-512k.yml).
+For shared models use the [NFS example](../../examples/chonkcpp/nfs.yml) and
+[setup guide](../../examples/chonkcpp/README.md). On a PVE node use
+`playbooks/chonkcpp_storage.yml` to mount the export and bind it to an
+existing CT during a planned shutdown. Alternatively, set
+`ct_runtime_chonkcpp_nfs_mount_in_ct: true` to mount it directly on an
+NFS-capable guest. If its PVE generated AppArmor profile blocks mounts,
+prepare the privileged CT with the [host-side NFS permission](../ct_instance/README.md#direct-nfs-mounts-in-a-privileged-ct)
+and restart it first. The runtime play never changes host policy. With an externally provisioned NFS mount, specify the exact
+export and access mode and run only the runtime play.
+
+By default, deployment checks each selected GGUF against its SHA-256.
+Disabling verification saves a full read but misses same-size corruption.
+Missing or invalid files fail deployment when downloads are disabled.
+Keep synced models on a read-only share. Use regular files without symlinks.
+The mount must be separate from the installation and home directories.
+
+Local verified transfers use `ct_model_artifacts` as root. NFS transfers run
+as the service user. Grant that mapped UID access on the server. NFS and
+size-only transfers stream directly into an exclusive sibling staging file
+and replace the destination only after validation. Allow one writer and
+space for the replacement. All model transfers bypass proxy discovery.
+On service startup the guard checks the mount and readable file sizes
+without downloading or hashing the model.
+
+For a different compatible Nano GGUF, set the complete mapping with trusted
+metadata. This example selects V3sr's Q6_K target in the same repository.
+
+```yaml
+ct_runtime_chonkcpp_model:
+  name: NemoChonk-Nano-95B-A7B-Preview-Q6_K-MXFP4.gguf
+  size: 52189010176
+  sha256: f4a6c4bd3ba7295386db7d239c503aa6d2787b4f3acfbf7e5b8bb3540a64869f
+```
+
+## Deploy
+
+From a collection checkout on the controller's Ansible collections path,
+select an existing host in `ct_targets`. Adjust the example's mirror, mount,
+GPU index and tier before running. Check mode validates declarations only.
+
+```bash
+cp examples/chonkcpp/nemochonk-nano-512k.yml "$HOME/chonkcpp.yml"
+# Edit the copy for the CT and mirror.
+ansible-playbook -i inventory/ playbooks/runtime_chonkcpp.yml --limit ct-chonk -e @"$HOME/chonkcpp.yml" --check
+ansible-playbook -i inventory/ playbooks/runtime_chonkcpp.yml --limit ct-chonk -e @"$HOME/chonkcpp.yml"
+```
+
+The role verifies and extracts the pinned archive, checks device visibility
+and validates launcher flags before model downloads. Each server has its own
+systemd service with bounded restarts. The default listener is loopback.
+Use an SSH tunnel or authenticated TLS proxy for other hosts. An optional
+Vault-backed API key is stored as a restricted file. Plain HTTP exposes
+requests and credentials to anyone able to observe the connection.
+
+## Variables
+
+All names in the table use the `ct_runtime_chonkcpp_` prefix.
+
+| Suffix | Default | Purpose |
+|---|---|---|
+| `user`, `group`, `home` | `chonkcpp`, `chonkcpp`, `/var/lib/chonkcpp` | Dedicated service account and working directory. |
+| `supplementary_groups` | `[]` | Additional existing GPU access groups. |
+| `service_name`, `install_dir` | `chonkcpp.service`, `/opt/chonkcpp` | Dedicated systemd unit and root-owned installation. |
+| `archive_url` | GitHub CUDA v2.0.1 archive | Can point at an identical LAN copy. The pinned archive SHA-256 still applies. |
+| `driver_library_path` | `/usr/local/nvidia/lib64:/usr/local/nvidia/lib` | Driver search path after the bundle's bin directory. |
+| `model_mount`, `model_dir` | `/mnt/models`, its `NemoChonk-Nano-95B-A7B-chonk-GGUF` subdirectory | Dedicated mount and model directory at or below it. |
+| `model`, `draft` | Q8_0-MXFP4, Q3Kout-Q2Kexp | Each mapping has a GGUF basename in `name`, byte count in `size`, and lowercase `sha256` when verification is enabled. |
+| `mirror_url`, `download_timeout` | empty, 600 | HTTP(S) model directory without credentials or query string. Timeout is in seconds per socket operation. |
+| `download_models` | true if a mirror URL is set | Allow missing or invalid GGUF files to be fetched from the mirror. |
+| `verify_model_hash` | true | Check GGUF SHA-256 at deployment. The runtime archive pin always applies. |
+| `nfs_src` | empty | Expected `server:/export`. Enables NFS source, type and access checks. |
+| `nfs_mount_in_ct` | false | Provision NFS in the CT. Otherwise use a pre-mounted filesystem or the PVE play. |
+| `nfs_read_only`, `nfs_version` | true, `"4.1"` | NFS access mode and protocol for managed mounts. Writes require read-write access. |
+| `storage_reserve_gib` | 5 | Additional free space for transfers. |
+| `gpu_index`, `vram_tier` | 0, `24GB` | One CUDA index and card tier (12GB, 16GB, 24GB, 32GB, 48GB). The tier tunes the launcher without enforcing a memory cap. |
+| `context`, `parallel` | 524288, 1 | Total context budget and number of slots. Use a single slot for the full 512K trial. |
+| `ubatch`, `cache_mib` | 512, 0 | Physical microbatch and MoE expert cache in MiB. Zero enables automatic sizing. |
+| `mtp` | false | Enable the separate MTP draft for speculative decoding. |
+| `bind_host`, `port` | `127.0.0.1`, 8320 | IPv4 HTTP listener. |
+| `served_model_name`, `api_key` | `nemochonk-nano`, empty | OpenAI model ID and optional bearer token. |
+| `readiness_retries`, `readiness_delay` | 120, 5 | Model load retries and interval in seconds. |
+| `test_generation` | false | Optional short chat probe. Enabled in the example. |
+
+## Verify
+
+Run these checks in the CT when using the default loopback listener without an API key.
+
+```bash
+curl -fsS http://127.0.0.1:8320/health
+curl -fsS http://127.0.0.1:8320/v1/models
+curl -fsS http://127.0.0.1:8320/props | python3 -c 'import json,sys; p=json.load(sys.stdin); print(p["model_path"],p["total_slots"],p["default_generation_settings"]["n_ctx"])'
+journalctl -u chonkcpp.service -b --no-pager -n 60
+```
+
+Expect the selected GGUF, one slot and a 524288-token window. Test retrieval
+near the beginning, middle and end of a long prompt separately. Measure
+prefill, decode, RAM and VRAM before adding MTP or other services.
+Reapply unchanged to check for unintended transfers or restarts.

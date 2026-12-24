@@ -14,7 +14,7 @@
       - ct_instance_local_node.stat.islnk | default(false)
       - (ct_instance_local_node.stat.lnk_source | default('') | basename) == ct_instance_node
     fail_msg: >-
-      Host-side NVIDIA passthrough requires ct_instance_node={{ ct_instance_node }}
+      Host-side CT configuration requires ct_instance_node={{ ct_instance_node }}
       to match the PVE node reached over SSH ({{ inventory_hostname }}).
       /etc/pve/local resolves to {{ ct_instance_local_node.stat.lnk_source | default('an unavailable node path') }}.
       Align ct_instance_node and the inventory SSH destination before creating or configuring this CT.

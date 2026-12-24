@@ -1,0 +1,5 @@
+---
+model_nfs_src: ""
+model_nfs_path: ""
+model_nfs_read_only: true
+model_nfs_version: "4.1"

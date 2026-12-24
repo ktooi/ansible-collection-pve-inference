@@ -1,0 +1,55 @@
+---
+- name: Install the optional chonk.cpp API key outside the unit
+  ansible.builtin.copy:
+    content: "{{ ct_runtime_chonkcpp_api_key }}\n"
+    dest: "{{ ct_runtime_chonkcpp_install_dir }}/api-key"
+    owner: root
+    group: "{{ ct_runtime_chonkcpp_group }}"
+    mode: '0640'
+  no_log: true
+  diff: false
+  when: ct_runtime_chonkcpp_api_key | length > 0
+  notify: Restart chonk.cpp
+
+- name: Install the model mount guard outside shared storage
+  ansible.builtin.copy:
+    src: preflight.py
+    dest: "{{ ct_runtime_chonkcpp_install_dir }}/preflight.py"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart chonk.cpp
+
+- name: Install the expected model mount and file sizes
+  ansible.builtin.template:
+    src: model-storage.json.j2
+    dest: "{{ ct_runtime_chonkcpp_install_dir }}/model-storage.json"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart chonk.cpp
+
+- name: Install the chonk.cpp systemd service
+  ansible.builtin.template:
+    src: chonkcpp.service.j2
+    dest: "/etc/systemd/system/{{ ct_runtime_chonkcpp_service_name }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart chonk.cpp
+
+- name: Apply chonk.cpp changes before health checks
+  ansible.builtin.meta: flush_handlers
+
+- name: Remove the unused managed key when API authentication is disabled
+  ansible.builtin.file:
+    path: "{{ ct_runtime_chonkcpp_install_dir }}/api-key"
+    state: absent
+  when: ct_runtime_chonkcpp_api_key | length == 0
+  diff: false
+
+- name: Enable and start chonk.cpp
+  ansible.builtin.systemd_service:
+    name: "{{ ct_runtime_chonkcpp_service_name }}"
+    enabled: true
+    state: started

@@ -1,0 +1,15 @@
+---
+# Mirror the V3sr GGUF files named in roles/ct_runtime_chonkcpp/defaults/main.yml.
+ct_runtime_chonkcpp_mirror_url: http://mirror.example.invalid/huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF
+ct_runtime_chonkcpp_model_mount: /mnt/models
+ct_runtime_chonkcpp_gpu_index: 0
+ct_runtime_chonkcpp_vram_tier: 24GB
+ct_runtime_chonkcpp_context: 524288
+ct_runtime_chonkcpp_parallel: 1
+ct_runtime_chonkcpp_ubatch: 512
+ct_runtime_chonkcpp_cache_mib: 0
+ct_runtime_chonkcpp_mtp: false
+ct_runtime_chonkcpp_bind_host: 127.0.0.1
+ct_runtime_chonkcpp_port: 8320
+ct_runtime_chonkcpp_served_model_name: nemochonk-nano
+ct_runtime_chonkcpp_test_generation: true

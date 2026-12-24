@@ -1,0 +1,67 @@
+---
+- name: Wait for the model to finish loading
+  ansible.builtin.uri:
+    url: "{{ ct_runtime_chonkcpp_api }}/health"
+    use_proxy: false
+    use_netrc: false
+    timeout: 5
+  register: ct_runtime_chonkcpp_health
+  until:
+    - ct_runtime_chonkcpp_health.status | default(0) == 200
+    - ct_runtime_chonkcpp_health.json.status | default('') == 'ok'
+  retries: "{{ ct_runtime_chonkcpp_readiness_retries }}"
+  delay: "{{ ct_runtime_chonkcpp_readiness_delay }}"
+
+- name: Check the chonk.cpp API without disclosing credentials
+  module_defaults:
+    ansible.builtin.uri:
+      headers: "{{ {'Authorization': 'Bearer ' ~ ct_runtime_chonkcpp_api_key} if ct_runtime_chonkcpp_api_key else {} }}"
+      follow_redirects: none
+      use_proxy: false
+      use_netrc: false
+  block:
+    - name: Query the active slot configuration
+      ansible.builtin.uri:
+        url: "{{ ct_runtime_chonkcpp_api }}/props"
+      register: ct_runtime_chonkcpp_props
+      no_log: "{{ ct_runtime_chonkcpp_api_key | length > 0 }}"
+
+    - name: Check context per slot, parallelism and active GGUF
+      ansible.builtin.assert:
+        that:
+          - ct_runtime_chonkcpp_props.json.total_slots == ct_runtime_chonkcpp_parallel
+          - ct_runtime_chonkcpp_props.json.default_generation_settings.n_ctx >= ct_runtime_chonkcpp_context // ct_runtime_chonkcpp_parallel
+          - ct_runtime_chonkcpp_props.json.model_path == ct_runtime_chonkcpp_model_dir ~ '/' ~ ct_runtime_chonkcpp_model.name
+        fail_msg: The server reported a different model, slot count or smaller context. Check /props and the service journal.
+
+    - name: Query the OpenAI model list
+      ansible.builtin.uri:
+        url: "{{ ct_runtime_chonkcpp_api }}/v1/models"
+      register: ct_runtime_chonkcpp_models
+      no_log: "{{ ct_runtime_chonkcpp_api_key | length > 0 }}"
+
+    - name: Confirm the configured model ID
+      ansible.builtin.assert:
+        that: ct_runtime_chonkcpp_served_model_name in (ct_runtime_chonkcpp_models.json.data | map(attribute='id') | list)
+
+    - name: Optionally test a short text completion
+      ansible.builtin.uri:
+        url: "{{ ct_runtime_chonkcpp_api }}/v1/chat/completions"
+        method: POST
+        body_format: json
+        body:
+          model: "{{ ct_runtime_chonkcpp_served_model_name }}"
+          messages: [{role: user, content: "Reply with OK only."}]
+          reasoning_effort: none
+          temperature: 0
+          max_tokens: 128
+          stream: false
+        timeout: 120
+      register: ct_runtime_chonkcpp_chat
+      no_log: "{{ ct_runtime_chonkcpp_api_key | length > 0 }}"
+      when: ct_runtime_chonkcpp_test_generation
+
+    - name: Require nonempty chat content
+      ansible.builtin.assert:
+        that: ct_runtime_chonkcpp_chat.json.choices[0].message.content | default('', true) | trim | length > 0
+      when: ct_runtime_chonkcpp_test_generation

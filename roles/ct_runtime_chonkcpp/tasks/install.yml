@@ -1,0 +1,53 @@
+---
+- name: Create the root-owned chonk.cpp installation directory
+  ansible.builtin.file:
+    path: "{{ ct_runtime_chonkcpp_install_dir }}"
+    owner: root
+    group: root
+    state: directory
+    mode: '0755'
+
+- name: Fetch and verify the Linux x64 CUDA release
+  ansible.builtin.get_url:
+    url: "{{ ct_runtime_chonkcpp_archive_url }}"
+    dest: "{{ ct_runtime_chonkcpp_release }}.tar.gz"
+    checksum: "sha256:{{ ct_runtime_chonkcpp_archive_sha256 }}"
+    tmp_dest: "{{ ct_runtime_chonkcpp_install_dir }}"
+    timeout: "{{ ct_runtime_chonkcpp_download_timeout }}"
+    use_netrc: false
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Extract the verified bundle with its relative CUDA library links
+  ansible.builtin.unarchive:
+    src: "{{ ct_runtime_chonkcpp_release }}.tar.gz"
+    dest: "{{ ct_runtime_chonkcpp_install_dir }}"
+    remote_src: true
+    extra_opts: [--no-same-owner, --same-permissions]
+  notify: Restart chonk.cpp
+
+- name: Test the release as the service user before downloading weights
+  become: true
+  become_user: "{{ ct_runtime_chonkcpp_user }}"
+  environment:
+    LD_LIBRARY_PATH: "{{ ct_runtime_chonkcpp_library_path }}"
+    CUDA_VISIBLE_DEVICES: "{{ ct_runtime_chonkcpp_gpu_index }}"
+  block:
+    - name: List devices visible to the bundled llama-server
+      ansible.builtin.command:
+        argv: ["{{ ct_runtime_chonkcpp_release }}/bin/llama-server", --list-devices]
+      register: ct_runtime_chonkcpp_devices
+      changed_when: false
+
+    - name: Require the selected GPU to appear as CUDA0 after filtering
+      ansible.builtin.assert:
+        that: ct_runtime_chonkcpp_devices.stdout is search('(?m)^ +CUDA0:')
+        fail_msg: >-
+          No CUDA0 after selecting GPU {{ ct_runtime_chonkcpp_gpu_index }}.
+          Check CT device permissions, cgroups, driver libraries and the CUDA index.
+
+    - name: Validate the actual service arguments with the upstream launcher
+      ansible.builtin.command:
+        argv: "{{ ct_runtime_chonkcpp_argv + ['--dry-run', '--json'] }}"
+      changed_when: false

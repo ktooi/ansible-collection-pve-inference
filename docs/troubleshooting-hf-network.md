@@ -12,8 +12,8 @@ the service user, virtualenv, and environment file. Root's shell and the service
 can use different proxy settings or clients. Avoid printing environment files,
 tokens, or signed download URLs in diagnostic output.
 
-In the reported Debian 13 CT, the resolver was `192.168.0.1` and the NSS hosts
-order was `files dns`. The same service-user Python/HTTPX probe produced:
+The Debian 13 CT used a local resolver and the NSS hosts order `files dns`.
+The same service-user Python/HTTPX probe gave these results.
 
 | Process resolver options | DNS result | Model configuration HEAD |
 |---|---|---|

@@ -1,0 +1,30 @@
+# GGUF SHA-256 {{ ct_runtime_chonkcpp_files | map(attribute='sha256', default='unverified') | list | to_json }}
+[Unit]
+Description=chonk.cpp CUDA server for NemoChonk Nano
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor={{ ct_runtime_chonkcpp_model_dir }}
+ConditionPathIsMountPoint={{ ct_runtime_chonkcpp_model_mount }}
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User={{ ct_runtime_chonkcpp_user }}
+Group={{ ct_runtime_chonkcpp_group }}
+WorkingDirectory={{ ct_runtime_chonkcpp_home }}
+Environment="LD_LIBRARY_PATH={{ ct_runtime_chonkcpp_library_path }}"
+Environment="LLAMA_ARG_ALIAS={{ ct_runtime_chonkcpp_served_model_name }}"
+{% if ct_runtime_chonkcpp_api_key %}
+Environment="LLAMA_ARG_API_KEY_FILE={{ ct_runtime_chonkcpp_install_dir }}/api-key"
+{% endif %}
+ExecStartPre=/usr/bin/python3 -I -B {{ ct_runtime_chonkcpp_install_dir }}/preflight.py --start {{ ct_runtime_chonkcpp_install_dir }}/model-storage.json
+ExecStart={{ ct_runtime_chonkcpp_argv | join(' ') }}
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=120
+NoNewPrivileges=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

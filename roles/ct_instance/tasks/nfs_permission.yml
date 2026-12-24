@@ -1,0 +1,76 @@
+---
+- name: Read the effective CT configuration including pending features
+  become: true
+  ansible.builtin.command:
+    argv: [pvesh, get, "/nodes/{{ ct_instance_node }}/lxc/{{ ct_instance_vmid }}/config", --output-format, json]
+  register: ct_instance_nfs_config
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Check the existing CT and preserve other PVE features
+  vars:
+    ct_config: "{{ ct_instance_nfs_config.stdout | from_json }}"
+    lxc_entries: "{{ ct_config.lxc | default([]) }}"
+    installed: "{{ lxc_entries | map('join', ': ') | list }}"
+    desired: "{{ ct_instance_nvidia_passthrough_block_effective.splitlines() }}"
+  block:
+    - name: Require a privileged CT using the PVE generated AppArmor profile
+      ansible.builtin.assert:
+        that:
+          - not (ct_config.unprivileged | default(false) | bool)
+          - "'lxc.apparmor.profile' not in (lxc_entries | map('first') | list)"
+          - ct_config.digest is defined and ct_config.digest | length > 0
+        fail_msg: >-
+          Check pct config {{ ct_instance_vmid }}. Direct NFS requires a privileged CT and the PVE generated
+          AppArmor profile. An explicit lxc.apparmor.profile overrides features.mount. Review any manual
+          unconfined workaround and remove it during maintenance or use a PVE bind mount.
+
+    - name: Plan the additive NFS permission and identify installed GPU entries
+      ansible.builtin.set_fact:
+        ct_instance_nfs_features: "{{ ct_config.features | default('') | ktooi.pve_inference.nfs_mount_features }}"
+        ct_instance_nfs_gpu_present: >-
+          {{ ct_instance_enable_nvidia_passthrough | bool and
+             (desired | difference(installed) | length == 0) and
+             (installed | select('match', '^lxc[.]mount[.]entry: /dev/nvidia') | difference(desired) | length == 0) }}
+
+    - name: Add only mount=nfs with a concurrent modification check
+      become: true
+      ansible.builtin.command:
+        argv: [pct, set, "{{ ct_instance_vmid }}", --digest, "{{ ct_config.digest }}", --features, "{{ ct_instance_nfs_features }}"]
+      changed_when: true
+      when: ct_instance_nfs_features != ct_config.features | default('')
+
+- name: Check whether this CT is running
+  become: true
+  ansible.builtin.command:
+    argv: [pct, status, "{{ ct_instance_vmid }}"]
+  register: ct_instance_nfs_status
+  changed_when: false
+  check_mode: false
+
+- name: Check for an unapplied mount permission on a running CT
+  become: true
+  ansible.builtin.command:
+    argv: [pvesh, get, "/nodes/{{ ct_instance_node }}/lxc/{{ ct_instance_vmid }}/config", --current, "1", --output-format, json]
+  register: ct_instance_nfs_current
+  changed_when: false
+  check_mode: false
+  no_log: true
+  when: "ct_instance_nfs_status.stdout == 'status: running'"
+
+- name: Determine whether NFS still requires a CT restart
+  vars:
+    current_features: "{{ (ct_instance_nfs_current.stdout | from_json).features | default('') }}"
+  ansible.builtin.set_fact:
+    ct_instance_nfs_restart_needed: >-
+      {{ ct_instance_nfs_status.stdout == 'status: running' and
+         current_features != (current_features | ktooi.pve_inference.nfs_mount_features) }}
+
+- name: Explain how to activate the pending permission
+  ansible.builtin.debug:
+    msg: >-
+      CT {{ ct_instance_vmid }} needs a full PVE restart to apply the NFS mount permission.
+      Review pct pending {{ ct_instance_vmid }} and schedule pct reboot {{ ct_instance_vmid }}
+      before running the guest play.
+  when: ct_instance_nfs_restart_needed and not ct_instance_restart_on_nfs_mount_change
