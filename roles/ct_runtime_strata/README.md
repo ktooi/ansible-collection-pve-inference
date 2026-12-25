@@ -25,7 +25,8 @@ and long-context acceptance are pending.
   plus headroom for filesystem overhead and other guests. A thin logical
   volume's advertised free space can exceed its pool's physical free space.
   The role checks the guest mount and available blocks. It cannot see the
-  host pool. It never creates, resizes or mounts volumes.
+  host pool. It never creates or resizes volumes. For NFS use the
+  [shared mount settings](../../examples/model-nfs/README.md) below.
 - Use a dedicated directory on that mount. Keep symlinks, extra weight
   shards and GGUF files out of the directory. Allow space on the CT root
   disk for packages, source and build files.
@@ -52,9 +53,26 @@ without proxy discovery. The staging directory and files are root-owned.
 Alternatively, mount the verified mirror directory tree read-only, set
 `ct_runtime_strata_mirror_url: ""` and point `ct_runtime_strata_model_dir`
 at the snapshot below the mount. In either mode the role reads every existing
-weight to verify SHA-256 on each run. For a shared NFS snapshot, provision
-the mount first with [model_nfs](../model_nfs/README.md) on a permitted
-client and ensure the service account can read the files.
+weight to verify SHA-256 on each run.
+
+### Read directly from NFS
+
+Use the [common NFS example](../../examples/model-nfs/README.md). Prepare
+the PVE bind with `playbooks/model_storage.yml` for an unprivileged guest,
+or choose a direct mount on an authorized guest. Pass the same
+`ct_model_nfs` mapping to `playbooks/runtime_strata.yml` along with these
+variables for an existing snapshot.
+
+```yaml
+ct_runtime_strata_mirror_url: ""
+ct_runtime_strata_model_dir: "{{ ct_model_nfs.path }}/huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview"
+```
+
+The guest verifies the export before deployment. On NFS the Strata account
+reads the files for validation so a root-squashed client can use pre-staged
+weights. Ensure that account has read and traversal access. Allow for a full
+snapshot read on each deployment. Startup checks the export and mode again.
+Mirror repairs need a writable share that permits root-owned transfers.
 
 Run on the controller from a collection checkout on the Ansible collections
 path. The target must belong to `ct_targets`. Check mode validates settings only.

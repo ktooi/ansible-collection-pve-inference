@@ -173,6 +173,24 @@ esac
         self.assertNotIn("restart requested", output)
         self.assertFalse(self.gets)
 
+    def test_read_only_nfs_snapshot(self):
+        nfs = self.root / "collections/ansible_collections/ktooi/pve_inference/roles/model_nfs"
+        shutil.copytree(ROOT / "roles/model_nfs", nfs)
+        probe = nfs / "files/check_mount.py"
+        probe.write_text("import sys\nassert sys.argv[2:] == ['nas:/export', 'ro', 'after', '4.1']\n")
+        self.values["ct_model_nfs"] = dict(path=str(self.mount), src="nas:/export")
+        self.values["ct_runtime_strata_mirror_url"] = ""
+        self.values["ct_runtime_strata_model_mount"] = str(self.root / "other")
+        self.assertIn("Use ct_model_nfs.path", self.play(False))
+        del self.values["ct_runtime_strata_model_mount"]
+        self.model.mkdir()
+        for name, content in self.files.items():
+            (self.model / name).write_bytes(content)
+        self.assertIn("restart requested", self.play())
+        self.assertIn(f"-M {self.mount} -S nas:/export -t nfs,nfs4 -O ro", self.unit.read_text())
+        self.assertIn("changed=0", self.play())
+        self.assertFalse(self.gets)
+
     def test_elastic_kv_growth(self):
         for initial in [255, 524289, "4096"]:
             self.values["ct_runtime_strata_kv_init"] = initial

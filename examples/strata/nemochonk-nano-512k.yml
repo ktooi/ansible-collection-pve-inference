@@ -2,7 +2,8 @@
 # Sync mistralai/NemoChonk-Nano-95B-A7B-Preview at 001e8a39c5a0559a4da5683056bcc5547f0a2a18.
 # Change the mirror host or use an empty string for checksum-only verification of a staged directory.
 ct_runtime_strata_mirror_url: http://mirror.example.invalid/huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview
-ct_runtime_strata_model_mount: /mnt/models
+# Without ct_model_nfs the mount defaults to /mnt/models.
+# For a pre-staged NFS tree see roles/ct_runtime_strata/README.md.
 ct_runtime_strata_model_dir: "{{ ct_runtime_strata_model_mount }}/NemoChonk-Nano-95B-A7B-Preview"
 ct_runtime_strata_cuda_home: /usr/local/cuda
 ct_runtime_strata_cuda_arch: "86"

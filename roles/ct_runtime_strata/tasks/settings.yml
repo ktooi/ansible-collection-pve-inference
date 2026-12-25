@@ -24,6 +24,15 @@
     {{ [ct_runtime_strata_home, ct_runtime_strata_model_mount, ct_runtime_strata_model_dir,
         ct_runtime_strata_cuda_home, ct_runtime_strata_executable] }}
 
+- name: Keep the Strata build local and use the declared NFS mount
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_strata_model_mount == ct_model_nfs.path
+      - not (ct_runtime_strata_home ~ '/').startswith(ct_runtime_strata_model_mount ~ '/')
+      - not ct_runtime_strata_executable.startswith(ct_runtime_strata_model_mount ~ '/')
+    fail_msg: Use ct_model_nfs.path as the model mount and keep the executable and build directory outside it.
+  when: ct_model_nfs is defined
+
 - name: Validate the Nano context, GPU selection and HTTP settings
   ansible.builtin.assert:
     that:

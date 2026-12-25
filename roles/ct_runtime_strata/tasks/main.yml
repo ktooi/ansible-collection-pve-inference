@@ -2,6 +2,12 @@
 - name: Validate Strata declarations
   ansible.builtin.import_tasks: settings.yml
 
+- name: Prepare shared NFS model storage when configured
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.model_nfs
+    tasks_from: runtime
+  when: ct_model_nfs is defined
+
 - name: Explain Strata check mode
   ansible.builtin.debug:
     msg: Check mode validates declarations only. The mount, files, CUDA devices, build and API require a deployment.
@@ -10,24 +16,9 @@
 - name: Deploy native Strata
   when: not ansible_check_mode
   block:
-    - name: Check the dedicated mount and plan missing or corrupt artifacts before changing the CT
-      ansible.builtin.command:
-        argv:
-          - python3
-          - -I
-          - "-"
-          - "{{ ct_runtime_strata_model_mount }}"
-          - "{{ ct_runtime_strata_model_dir }}"
-          - "{{ ct_runtime_strata_files | to_json }}"
-          - "{{ ct_runtime_strata_storage_reserve_gib }}"
-        stdin: "{{ lookup('ansible.builtin.file', 'check_storage.py') }}"
-      changed_when: false
-      register: ct_runtime_strata_storage
-
-    - name: Require a mirror for missing or damaged files
-      ansible.builtin.assert:
-        that: ct_runtime_strata_mirror_url | length > 0 or ct_runtime_strata_storage.stdout | from_json | length == 0
-        fail_msg: "Set ct_runtime_strata_mirror_url or stage these pinned files: {{ ct_runtime_strata_storage.stdout }}"
+    - name: Validate local storage before changing the CT
+      ansible.builtin.include_tasks: storage.yml
+      when: ct_model_nfs is not defined
 
     - name: Prepare the service account and native tools
       vars:
@@ -66,6 +57,10 @@
       environment:
         LD_LIBRARY_PATH: "{{ ct_runtime_strata_ld_library_path }}"
       block:
+        - name: Inspect the shared snapshot as the service user for root-squashed exports
+          ansible.builtin.include_tasks: storage.yml
+          when: ct_model_nfs is defined
+
         - name: Check CUDA device access and virtual memory support
           ansible.builtin.command:
             argv: "{{ ['python3', '-I', '-'] + (ct_runtime_strata_gpu_ids | map('string') | list) }}"

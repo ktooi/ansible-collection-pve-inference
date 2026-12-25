@@ -12,7 +12,7 @@ ct_runtime_strata_supplementary_groups: []
 ct_runtime_strata_service_name: strata-nemochonk.service
 
 # Use an existing dedicated filesystem. With no mirror, verify an already staged snapshot.
-ct_runtime_strata_model_mount: /mnt/models
+ct_runtime_strata_model_mount: "{{ ct_model_nfs.path | default('/mnt/models') }}"
 ct_runtime_strata_model_dir: "{{ ct_runtime_strata_model_mount }}/NemoChonk-Nano-95B-A7B-Preview"
 ct_runtime_strata_mirror_url: ""
 ct_runtime_strata_download_timeout: 600
