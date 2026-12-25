@@ -2,14 +2,14 @@
 
 Serve text chat through an OpenAI-compatible endpoint in an NVIDIA CT.
 Select one of these profiles with `ct_runtime_strata_model_family`. Each
-profile defines a supported model, engine, file manifest and API checks.
+family selects an engine, default file manifest and API checks.
 
 | Family | Weights | CUDA devices | Default service and endpoint |
 |---|---|---|---|
 | `nemochonk` (default) | [Mistral Nano 95B A7B Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/tree/001e8a39c5a0559a4da5683056bcc5547f0a2a18) MXFP4 safetensors | 1–2 | `strata-nemochonk.service`, `http://127.0.0.1:8310/v1` |
-| `qwen4` | [Unsloth Qwen4 35B-A3B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c/UD-Q4_K_XL) UD-Q4_K_XL GGUF | 1–4 | `strata-qwen4.service`, `http://127.0.0.1:8311/v1` |
+| `qwen4` | [Unsloth Qwen4 35B-A3B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c/UD-Q4_K_XL) UD-Q4_K_XL GGUF or [compatible variants](#select-a-qwen4-fine-tune-or-another-quantization) | 1–4 | `strata-qwen4.service`, `http://127.0.0.1:8311/v1` |
 
-GPU deployment and long-context acceptance are pending. Switching profiles
+GPU deployment and long-context acceptance are pending. Switching families
 leaves the old unit running. Stop competing services first when sharing GPUs.
 
 ## Before deploying
@@ -29,14 +29,14 @@ leaves the old unit running. Stop competing services first when sharing GPUs.
   before using a prebuilt executable. The role leaves a supplied binary in place.
 - Check `pvesm status` and `lvs -o lv_name,lv_size,data_percent,metadata_percent,lv_health_status`
   on the host. Mount a **separate filesystem** in the CT for models. Allow
-  at least **64 GiB for Nano** or **39 GiB for Qwen4** for a new download with the default reserve,
+  at least **64 GiB for Nano** or **39 GiB for the pinned Qwen4** for a new download with the default reserve,
   plus headroom for filesystem overhead and other guests. A thin logical
   volume's advertised free space can exceed its pool's physical free space.
   The role checks the guest mount and available blocks. It cannot see the
   host pool. It never creates or resizes volumes. For NFS use the
   [shared mount settings](../../examples/model-nfs/README.md) below.
-- Use a dedicated directory on that mount. Keep symlinks, extra weight
-  shards and other models out of the directory. Allow space on the CT root
+- Use regular files in a directory without symlinks on that mount. For
+  pinned profiles, keep extra weights out of the directory. Allow space on the CT root
   disk for packages, source and build files.
 
 ## Qwen4 from a shared model repository
@@ -46,7 +46,7 @@ downloads the two GGUF shards (36,239,364,384 bytes). The role uses the
 [upstream file sizes and SHA-256 pins](https://github.com/Niko1221/Strata/blob/v0.2.42/terminal/strata_control/qwen4_family.py).
 This is a third-party quantization. A matching hash identifies the release
 bytes and does not assess the model's behavior. NVIDIA and RadixArk NVFP4
-safetensors, arbitrary GGUF quants and `.strata` packs are unsupported here.
+safetensors and `.strata` packs are unsupported here.
 
 ```bash
 webroot=/srv/models
@@ -75,9 +75,9 @@ engine must report the pinned version and geometry. Both modes require GitHub
 access for the initial source checkout and a Python package index for the
 release's pinned `terminal/requirements.txt` in a dedicated venv. The
 [upstream direct preparation tool](https://github.com/Niko1221/Strata/blob/v0.2.42/terminal/tools/qwen4_direct.py)
-creates tokenizer data and maps in the service home. Both shards remain on
-the mount. Keep them available and immutable during inference. A path or
-timestamp change rebuilds the local cache. Older cache directories are retained.
+creates tokenizer data and maps in the service home. The weights remain on
+the mount. Keep them available and immutable during inference. Changes to file paths, sizes,
+timestamps or inode numbers select a new local cache. Older cache directories are retained.
 A slow NAS can affect cold starts and inference when weights leave memory.
 
 The systemd unit runs `terminal/serve/server.py --engine strata --offline`
@@ -91,6 +91,64 @@ curl -fsS http://127.0.0.1:8311/health
 curl -fsS http://127.0.0.1:8311/v1/models
 journalctl -u strata-qwen4.service -b --no-pager -n 80
 ```
+
+## Select a Qwen4 fine-tune or another quantization
+
+Copy [the custom example](../../examples/strata/qwen4-custom.yml) into the
+target's `host_vars`. Set the directory, filenames, GPUs and OpenAI model ID.
+Use a separate directory or unique filenames for each release so a running
+server can keep reading its original weights. Avoid passing the pinned
+example with `-e` because extra vars override inventory.
+
+```yaml
+ct_runtime_strata_model_family: qwen4
+ct_runtime_strata_model_profile: custom
+ct_runtime_strata_model_dir: "{{ ct_runtime_strata_model_mount }}/qwen4-custom"
+ct_runtime_strata_model_files:
+  - name: custom.gguf
+ct_runtime_strata_download_models: false
+ct_runtime_strata_verify_model_hash: false
+ct_runtime_strata_served_model_name: qwen4-custom
+```
+
+This example assumes an independently verified, immutable snapshot. For a
+numbered split, replace the single item with every shard in order, starting at
+`custom-00001-of-00002.gguf` followed by `custom-00002-of-00002.gguf` for a
+two-file split. Strata discovers siblings by this suffix. An unnumbered main
+file can also have a second, unnumbered file containing only the PLE table.
+Use basenames without paths or whitespace. Other quantizations may coexist
+in the same directory when using `custom`.
+
+| Source | Required keys per item |
+|---|---|
+| Pre-staged, default hash verification | `name`, `sha256` |
+| Pre-staged, hash verification disabled | `name` |
+| Downloads enabled | `name`, `size`, `sha256` |
+
+Use positive integer byte counts for `size` and a quoted 64-character hex
+digest from a trusted source for `sha256`. Declared sizes are always checked.
+For downloads set `ct_runtime_strata_download_models: true` and point
+`ct_runtime_strata_mirror_url` at the HTTP(S) directory containing the files.
+Allow space for the pending files plus the configured reserve.
+
+The release's direct loader requires `qwen4exp` with the 35B-A3B `q4_lite`
+geometry, 256 experts, merged tensors and a single PLE table. The role finds
+the table by tensor name. Dense weights used to prepare the maps must be in
+the first file. GGUFs requiring a full pack, such as NVFP4 experts or Prism,
+are unsupported. Model naming and SHA-256 alone cannot establish the
+behavior of a fine-tune.
+
+```bash
+ansible-playbook -i inventory/ playbooks/runtime_strata.yml --limit ct-strata --check
+ansible-playbook -i inventory/ playbooks/runtime_strata.yml --limit ct-strata
+```
+
+Check mode validates the file list and policy. Deployment inspects the GGUF
+headers and runs Strata's preparation tool before writing the server config.
+Switching weights reuses the Qwen4 service, selects a local cache for the new
+files and restarts the service. To revert, restore the previous inventory and
+reapply. For the built-in selection remove `model_files`, restore the pinned
+directory and omit `model_profile`.
 
 ## Nano from an HTTP mirror
 
@@ -133,8 +191,8 @@ reads the files for validation so a root-squashed client can use pre-staged
 weights. Ensure that account has read and traversal access.
 
 After independently verifying a trusted, immutable export, set
-`ct_runtime_strata_verify_model_hash: false` to skip the full read. Size and
-format checks still run and cannot detect all same-size corruption.
+`ct_runtime_strata_verify_model_hash: false` to skip the full read. File presence, declared sizes and
+format checks still apply. Corruption can go undetected.
 Downloads always require the pinned SHA-256.
 Startup checks the export and mode again.
 Mirror repairs need a writable share that permits root-owned transfers.
@@ -170,6 +228,8 @@ All keys below have the prefix `ct_runtime_strata_`. See [defaults](defaults/mai
 | Suffix | Default | Purpose |
 |---|---|---|
 | `model_family`, `model_format` | `nemochonk`, derived | Supported pairs are `nemochonk` / `safetensors` and `qwen4` / `gguf`. |
+| `model_profile` | `pinned` | Use the built-in file list or select `custom` for Qwen4 GGUF. |
+| `model_files` | `[]` | Ordered list of custom files with `name` and optional or required `size` and `sha256` as described above. |
 | `download_models` | true if mirror set | Allow repairs from the configured mirror. False requires a complete staged directory. |
 | `verify_model_hash` | true | Verify SHA-256 of existing files on each run. |
 | `binary` | empty | Existing native executable path. Empty builds the pinned source as the service user. |

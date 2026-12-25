@@ -1,0 +1,26 @@
+---
+# Use one compatible Qwen4 35B-A3B GGUF on an independently verified, immutable mount.
+# Replace the directory and file names. For NFS see examples/model-nfs/share.yml.
+ct_runtime_strata_model_family: qwen4
+ct_runtime_strata_model_profile: custom
+ct_runtime_strata_model_format: gguf
+ct_runtime_strata_model_dir: "{{ ct_runtime_strata_model_mount }}/qwen4-custom"
+ct_runtime_strata_model_files:
+  - name: custom.gguf
+  # For a numbered split, replace the single entry above with ALL shards in order.
+  # - name: custom-00001-of-00002.gguf
+  # - name: custom-00002-of-00002.gguf
+ct_runtime_strata_download_models: false
+ct_runtime_strata_verify_model_hash: false
+# For HTTP(S) downloads, set both switches to true, set the mirror URL and
+# supply size (integer bytes) and sha256 (quoted hex digest) on each entry.
+# ct_runtime_strata_mirror_url: https://mirror.example.invalid/qwen4-custom
+ct_runtime_strata_cuda_arch: "86"
+ct_runtime_strata_gpu_ids: [0, 1, 2, 3]
+ct_runtime_strata_context: 524288
+ct_runtime_strata_kv: int8
+ct_runtime_strata_kv_resident: 32768
+ct_runtime_strata_served_model_name: qwen4-custom
+ct_runtime_strata_bind_host: 127.0.0.1
+ct_runtime_strata_port: 8311
+ct_runtime_strata_test_generation: true

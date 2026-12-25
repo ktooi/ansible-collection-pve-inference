@@ -102,7 +102,7 @@
               {{ ct_runtime_strata_executable }} must be the native strata-nemochonk CMake target.
               Check CUDA libraries or unset ct_runtime_strata_binary to build it. Pack-only ncx cannot load this snapshot.
 
-    - name: Install and inspect the pinned model
+    - name: Install and inspect the selected model
       ansible.builtin.import_tasks: model.yml
 
     - name: Start Strata and verify the OpenAI endpoint

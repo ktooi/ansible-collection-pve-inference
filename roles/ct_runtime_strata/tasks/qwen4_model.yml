@@ -1,5 +1,5 @@
 ---
-- name: Check both GGUF shards and prepare the local tokenizer, weight maps and expert profile
+- name: Inspect the selected GGUF files and prepare the local tokenizer, weight maps and expert profile
   ansible.builtin.command:
     argv:
       - "{{ ct_runtime_strata_venv }}/bin/python"
@@ -7,8 +7,8 @@
       - -B
       - "-"
       - "{{ ct_runtime_strata_terminal }}"
-      - "{{ ct_runtime_strata_model_dir }}/{{ ct_runtime_strata_files[0].name }}"
-      - "{{ ct_runtime_strata_model_dir }}/{{ ct_runtime_strata_files[1].name }}"
+      - "{{ ct_runtime_strata_model_dir }}"
+      - "{{ ct_runtime_strata_files | to_json }}"
       - "{{ ct_runtime_strata_home }}/qwen4-{{ ct_runtime_strata_revision }}"
     stdin: "{{ lookup('ansible.builtin.file', 'prepare_qwen4.py') }}"
   register: ct_runtime_strata_prepared
@@ -21,5 +21,5 @@
     dest: "{{ ct_runtime_strata_config }}"
     mode: '0600'
   vars:
-    ct_runtime_strata_cache: "{{ (ct_runtime_strata_prepared.stdout | from_json).path }}"
+    ct_runtime_strata_pack: "{{ ct_runtime_strata_prepared.stdout | from_json }}"
   notify: Restart Strata

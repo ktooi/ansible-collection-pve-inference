@@ -15,9 +15,11 @@ import unittest
 from unittest.mock import patch
 
 import yaml
+from ansible.errors import AnsibleFilterError
 
 
 ROOT = Path(__file__).resolve().parents[1]
+validate_gguf = runpy.run_path(str(ROOT / "plugins/filter/strata.py"))["strata_gguf_files"]
 ROLE = ROOT / "roles/ct_runtime_strata"
 STORAGE = runpy.run_path(str(ROLE / "files/check_storage.py"))
 PINS = yaml.safe_load((ROLE / "vars/main.yml").read_text())
@@ -49,6 +51,23 @@ class StorageTests(unittest.TestCase):
             link.symlink_to(path)
             with self.assertRaisesRegex(SystemExit, "non-regular"):
                 STORAGE["matches"](link, entry, False)
+
+    def test_custom_manifest(self):
+        single = [{"name": "variant.gguf"}]
+        shards = [{"name": f"variant-{i:05d}-of-00003.gguf"} for i in range(1, 4)]
+        for files in [single, shards, single + [{"name": "table.gguf"}]]:
+            self.assertEqual(validate_gguf(files, False, False), files)
+        for files in [[], "a.gguf", [{"name": "../a.gguf"}], [{"name": "bad.bin"}],
+                      [{"name": "a.gguf", "size": True}], [{"name": "a.gguf", "hash": "oops"}],
+                      single * 2, single + shards[:1], shards[1:], shards[::-1], shards[:-1]]:
+            with self.subTest(files=files), self.assertRaises(AnsibleFilterError):
+                validate_gguf(files, False, False)
+        with self.assertRaisesRegex(AnsibleFilterError, "sha256"):
+            validate_gguf(single, True, False)
+        with self.assertRaisesRegex(AnsibleFilterError, "size"):
+            validate_gguf(single, False, True)
+        with self.assertRaisesRegex(AnsibleFilterError, "sha256"):
+            validate_gguf([dict(name="a.gguf", size=2)], False, True)
 
     def test_reject_unmounted_and_short_on_space(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -225,8 +244,7 @@ esac
         self.assertFalse(self.gets)
         self.assertFalse(self.unit.exists())
 
-    @unittest.skipUnless(shutil.which("git"), "requires Git")
-    def test_qwen4_gguf(self):
+    def setup_qwen4(self):
         # Use the real role against an offline Git fixture, two tiny shards and an HTTP server.
         upstream = self.root / "upstream"
         terminal = upstream / "terminal"
@@ -240,9 +258,16 @@ esac
 from types import SimpleNamespace
 class GGUFFile:
     def __init__(self, path):
-        self.metadata = {"general.architecture": "qwen4exp", "qwen4exp.block_count": 41,
-                         "qwen4exp.nextn_predict_layers": 1}
-        self.tensors = [SimpleNamespace(name=path.read_text())]
+        self.metadata = {"general.architecture": "qwen4exp", "split.count": 2 if "-of-00002." in path.name else 1,
+                         "experts": 512 if "wrong-shape" in path.name else 256}
+        self.tensors = [SimpleNamespace(name=name) for name in path.read_text().splitlines()]
+""")
+        (terminal / "tools/qwen4_intake.py").write_text("""
+from types import SimpleNamespace
+def geometry_qwen4(meta, arch, ntokens):
+    return SimpleNamespace(n_expert=meta["experts"]), []
+def match_known_shape(shape):
+    return "q4_lite"
 """)
         (terminal / "tools/qwen4_direct.py").write_text("""
 from pathlib import Path
@@ -283,6 +308,10 @@ esac
             ct_runtime_strata_files=[dict(name=k, size=len(v), sha256=hashlib.sha256(v).hexdigest())
                                      for k, v in self.files.items()],
             ct_runtime_strata_download_models=True, ct_runtime_strata_readiness_delay=1)
+
+    @unittest.skipUnless(shutil.which("git"), "requires Git")
+    def test_qwen4_gguf(self):
+        self.setup_qwen4()
         # The first play also clones the local tag and bootstraps pip in a fresh venv.
         self.assertIn("restart requested", self.play(timeout=180))
         self.assertCountEqual(self.gets, ["/" + k for k in self.files])
@@ -310,6 +339,49 @@ esac
         second.write_bytes(b"x" * second.stat().st_size)
         self.assertIn("lacks the Qwen4 PLE table", self.play(False))
         self.assertFalse(self.gets)
+
+    @unittest.skipUnless(shutil.which("git"), "requires Git")
+    def test_custom_qwen4_from_host_vars(self):
+        self.setup_qwen4()
+        self.model.mkdir()
+        content = b"\n".join(self.files.values())
+        (self.model / "variant.gguf").write_bytes(content)
+        (self.model / "wrong-shape.gguf").write_bytes(content)
+        self.health["model"] = "variant"
+        host_vars = self.root / "host_vars/localhost.yml"
+        host_vars.parent.mkdir()
+        settings = dict(ct_runtime_strata_model_family="qwen4", ct_runtime_strata_model_profile="custom",
+                        ct_runtime_strata_model_files=[dict(name="variant.gguf")],
+                        ct_runtime_strata_model_dir=str(self.model), ct_runtime_strata_served_model_name="variant",
+                        ct_runtime_strata_download_models=False, ct_runtime_strata_verify_model_hash=False)
+        for key in [*settings, "ct_runtime_strata_files"]:
+            self.values.pop(key, None)
+        host_vars.write_text(yaml.safe_dump(settings))
+        self.assertIn("restart requested", self.play(timeout=180))
+        config = self.root / "strata-qwen4.service.json"
+        first = json.loads(config.read_text())
+        args = dict(zip(first["args"][::2], first["args"][1::2]))
+        self.assertEqual(args["--native"], str(self.model / "variant.gguf"))
+        self.assertEqual(args["--ple-gguf"], args["--native"])
+        self.assertEqual(first["model_name"], "variant")
+        self.assertIn("changed=0", self.play())
+        settings["ct_runtime_strata_model_files"] = [dict(name="wrong-shape.gguf")]
+        host_vars.write_text(yaml.safe_dump(settings))
+        self.assertIn("does not match Qwen4", self.play(False))
+        self.assertEqual(first, json.loads(config.read_text()))
+        self.assertFalse(self.gets)
+
+        self.files = {f"other-{i:05d}-of-00002.gguf": b for i, b in enumerate(self.files.values(), 1)}
+        settings.update(ct_runtime_strata_download_models=True, ct_runtime_strata_verify_model_hash=True,
+                        ct_runtime_strata_model_files=[dict(name=k, size=len(v), sha256=hashlib.sha256(v).hexdigest())
+                                                       for k, v in self.files.items()])
+        host_vars.write_text(yaml.safe_dump(settings))
+        self.assertIn("restart requested", self.play())
+        self.assertCountEqual(self.gets, ["/" + k for k in self.files])
+        second = json.loads(config.read_text())
+        self.assertNotEqual(first["tokenizer"], second["tokenizer"])
+        args = dict(zip(second["args"][::2], second["args"][1::2]))
+        self.assertEqual(args["--ple-gguf"], str(self.model / "other-00002-of-00002.gguf"))
 
     def test_elastic_kv_growth(self):
         for initial in [255, 524289, "4096"]:

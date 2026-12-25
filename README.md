@@ -591,8 +591,9 @@ Choose a 512K example and point it at a dedicated local or NFS mount.
 
 - [NemoChonk Nano](examples/strata/nemochonk-nano-512k.yml) uses Mistral MXFP4 safetensors on one or two GPUs. This is the default.
 - [Qwen4 35B-A3B](examples/strata/qwen4-35b-512k.yml) uses Unsloth UD-Q4_K_XL GGUF on one to four GPUs.
+- [Custom Qwen4](examples/strata/qwen4-custom.yml) selects compatible 35B-A3B GGUF files in inventory. Budget for the selected files plus the download reserve.
 
-Allow at least 64 GiB for a new Nano download or 39 GiB for Qwen4 on the mount
+Allow at least 64 GiB for a new Nano download or 39 GiB for the pinned Qwen4 on the mount
 and backing storage. GPU deployment validation is pending.
 
 ## Muse Inference

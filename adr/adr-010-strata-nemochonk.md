@@ -20,10 +20,14 @@ preflight, dedicated mount, shared NFS integration, artifact verification,
 systemd lifecycle and OpenAI checks common. Each profile selects its build
 target, manifest, preparation steps, launch settings and health fields.
 
-Default to the existing Nano profile. Pin Qwen4 to the two Unsloth
-UD-Q4_K_XL shards identified by the upstream release. Prepare Qwen4 maps
-locally with the upstream direct loader so weights can remain on read-only
-storage. Verify existing files by default and always check downloaded bytes.
+Keep Nano as the default family and the release's two Unsloth UD-Q4_K_XL
+shards as the default Qwen4 selection. Allow an explicit custom Qwen4 file
+list through inventory. Require the complete numbered set because the loader
+discovers siblings from the first filename. Validate the compiled geometry
+and locate the PLE table in the selected files before changing the service
+configuration. Prepare maps locally so weights can remain on read-only storage.
+Verify existing files by default. Require sizes and SHA-256 for mirror downloads
+to retain the storage budget and integrity checks.
 
 ## Consequences
 

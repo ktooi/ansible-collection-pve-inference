@@ -1,4 +1,4 @@
-"""Plan a pinned Strata snapshot on an existing, dedicated CT filesystem."""
+"""Plan a Strata snapshot on an existing, dedicated CT filesystem."""
 
 import hashlib
 import json
@@ -24,7 +24,10 @@ def verify_mount(mount, model):
 def matches(path, entry, verify_hash):
     if path.is_symlink() or (path.exists() and not path.is_file()):
         sys.exit(f"Refusing non-regular artifact {path.name}.")
-    if not path.exists() or path.stat().st_size != entry["size"]:
+    if not path.exists():
+        return False
+    size = path.stat().st_size
+    if not size or size != entry.get("size", size):
         return False
     if not verify_hash:
         return True
@@ -32,13 +35,14 @@ def matches(path, entry, verify_hash):
     with path.open("rb") as stream:
         for buf in iter(lambda: stream.read(4 * 1024**2), b""):
             digest.update(buf)
-    return digest.hexdigest() == entry["sha256"]
+    return digest.hexdigest() == entry["sha256"].lower()
 
 
-def plan(mount, model, files, reserve_gib, verify_hash=True, download=True):
+def plan(mount, model, files, reserve_gib, verify_hash=True, download=True, custom=False):
     verify_mount(mount, model)
     names = {entry["name"] for entry in files}
-    if model.exists():
+    # Custom GGUF sets enumerate every file discovered by the loader.
+    if not custom and model.exists():
         for path in model.iterdir():
             # Strata scans all shards and can switch formats if a GGUF is present.
             if path.name not in names and path.suffix.lower() in {".safetensors", ".gguf"}:
@@ -57,4 +61,5 @@ def plan(mount, model, files, reserve_gib, verify_hash=True, download=True):
 
 if __name__ == "__main__":
     print(json.dumps(plan(Path(sys.argv[1]), Path(sys.argv[2]), json.loads(sys.argv[3]), int(sys.argv[4]),
-                          verify_hash=sys.argv[5] == "1", download=sys.argv[6] == "1")))
+                          verify_hash=sys.argv[5] == "1", download=sys.argv[6] == "1",
+                          custom=sys.argv[7] == "custom")))

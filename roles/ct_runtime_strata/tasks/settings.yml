@@ -15,6 +15,22 @@
       {{ ct_runtime_strata_model_family }} requires {{ ct_runtime_strata_profile.format }}.
       Use boolean download and verification switches and set a mirror URL when downloading.
 
+- name: Select a pinned snapshot or a custom Qwen4 GGUF
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_strata_model_profile in ['pinned', 'custom']
+      - ct_runtime_strata_model_profile == 'custom' or ct_runtime_strata_model_files == []
+      - ct_runtime_strata_model_profile != 'custom' or ct_runtime_strata_model_family == 'qwen4'
+    fail_msg: Use the pinned profile for bundled files or set model_family to qwen4 and model_profile to custom for model_files.
+
+- name: Validate custom GGUF names, shard order and integrity settings before mounting
+  ansible.builtin.assert:
+    that: >-
+      ct_runtime_strata_files == (ct_runtime_strata_model_files | ktooi.pve_inference.strata_gguf_files(
+        ct_runtime_strata_verify_model_hash, ct_runtime_strata_download_models))
+    fail_msg: Declare custom GGUF files with ct_runtime_strata_model_files only.
+  when: ct_runtime_strata_model_profile == 'custom'
+
 - name: Validate the Strata guest, service and build settings
   ansible.builtin.assert:
     that:

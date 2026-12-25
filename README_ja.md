@@ -552,8 +552,10 @@ STT 用と画像生成用の CT で同じホスト GPU を共有する構成は�
 
 - 既定の [NemoChonk Nano](examples/strata/nemochonk-nano-512k.yml) は Mistral 公式の MXFP4 safetensors を GPU 1〜2 枚で配信します。
 - [Qwen4 35B-A3B](examples/strata/qwen4-35b-512k.yml) は Unsloth の UD-Q4_K_XL GGUF を GPU 1〜4 枚で配信します。
+- [Qwen4 派生モデル](examples/strata/qwen4-custom.yml) は `host_vars` で 35B-A3B 互換の単一・分割 GGUF を指定できます。
 
-新規ダウンロード時はマウント先とその物理ストレージに Nano で 64 GiB 以上、Qwen4 で 39 GiB 以上の空きが必要です。
+新規ダウンロード時はマウント先とその物理ストレージに Nano で 64 GiB 以上、既定の Qwen4 で 39 GiB 以上の空きが必要です。
+派生モデルでは指定ファイルの合計サイズに予備領域（既定 5 GiB）を加えて見積もってください。
 GPU 実機での検証は未完了です。
 
 ## Muse Inference

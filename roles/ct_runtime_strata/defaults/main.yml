@@ -1,6 +1,9 @@
 ---
 # The family selects a compatible engine, model manifest and HTTP server.
 ct_runtime_strata_model_family: nemochonk
+# Use custom for a compatible Qwen4 GGUF supplied through inventory.
+ct_runtime_strata_model_profile: pinned
+ct_runtime_strata_model_files: []
 ct_runtime_strata_model_format: "{{ ct_runtime_strata_profile.format }}"
 # Empty builds the native CMake target. Qwen4 also uses the pinned Python server.
 ct_runtime_strata_binary: ""
