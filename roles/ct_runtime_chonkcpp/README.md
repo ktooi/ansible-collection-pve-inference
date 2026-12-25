@@ -53,7 +53,10 @@ hf download "$repo" mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf --local-dir "$dest"
 ```
 
 Use the actual directory URL in the [512K example](../../examples/chonkcpp/nemochonk-nano-512k.yml).
-For shared models use the [NFS example](../../examples/chonkcpp/nfs.yml) and
+For new deployments use the [common NFS settings](../../examples/model-nfs/README.md).
+The model mount and NFS options inherit `ct_model_nfs`. Remove any
+conflicting chonk.cpp overrides. Existing deployments can continue using
+the [NFS example](../../examples/chonkcpp/nfs.yml) and
 [setup guide](../../examples/chonkcpp/README.md). On a PVE node use
 `playbooks/chonkcpp_storage.yml` to mount the export and bind it to an
 existing CT during a planned shutdown. Alternatively, set

@@ -3,6 +3,12 @@
 - name: Load OS/distribution specific variables
   ansible.builtin.import_tasks: variables.yml
 
+- name: Prepare shared NFS model storage when configured
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.model_nfs
+    tasks_from: runtime
+  when: ct_model_nfs is defined
+
 - name: Validate vLLM installation settings
   ansible.builtin.assert:
     that:
@@ -982,6 +988,10 @@
   notify:
     - Reload systemd
     - Restart vllm
+
+- name: Apply the NFS startup guard before starting the runtime
+  ansible.builtin.meta: flush_handlers
+  when: ct_model_nfs is defined
 
 # Purpose: Enable and start vLLM service を行い、vLLM ランタイムの前提条件・設定整合性を段階的に満たす。
 - name: Enable and start vLLM service

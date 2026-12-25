@@ -72,7 +72,8 @@ flowchart TD
     H --> N[(vLLM systemd service)]
     J --> O[(Validation result)]
     ChonkPlay[playbooks/runtime_chonkcpp.yml] --> Chonk[role: ct_runtime_chonkcpp]
-    ChonkStorage[playbooks/chonkcpp_storage.yml] --> ModelNFS[role: model_nfs]
+    ModelStorage[playbooks/model_storage.yml] --> E
+    E --> ModelNFS[role: model_nfs]
     Chonk --> ModelNFS
     Chonk --> G
     Chonk --> H2
@@ -524,6 +525,7 @@ Role 詳細:
 - `playbooks/runtime_tgi.yml`
 - `playbooks/runtime_ollama.yml`
 - `playbooks/runtime_chonkcpp.yml`
+- `playbooks/model_storage.yml`
 - `playbooks/chonkcpp_storage.yml`
 - `playbooks/validate.yml`
 
@@ -606,6 +608,12 @@ LXC の制限によっては、実行前の mount namespace 作成が `226/NAMES
 [ADR-006](adr/adr-006-sdcpp-runtime.md) は、CUDA build、モデルの生成・編集、GPU ごとの
 メモリ使用量、LLM との同居、再実行・復旧の結果を記録するまで Proposed として扱います。
 ローカルのコード検査と実機試験の結果を区別します。
+
+## 推論ランタイム共通の NFS 設定
+
+[共通の `ct_model_nfs` 設定](examples/model-nfs/README.md) で PVE 経由のバインドと
+CT 内の直接マウントを選べます。モデルのパスは各 Role の変数で指定します。
+ローカルストレージを使う場合は `ct_model_nfs` を省略してください。
 
 ## chonk.cpp
 

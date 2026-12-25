@@ -74,7 +74,8 @@ flowchart TD
     H --> N[(vLLM systemd service)]
     J --> O[(Validation result)]
     ChonkPlay[playbooks/runtime_chonkcpp.yml] --> Chonk[role: ct_runtime_chonkcpp]
-    ChonkStorage[playbooks/chonkcpp_storage.yml] --> ModelNFS[role: model_nfs]
+    ModelStorage[playbooks/model_storage.yml] --> E
+    E --> ModelNFS[role: model_nfs]
     Chonk --> ModelNFS
     Chonk --> G
     Chonk --> H2
@@ -562,6 +563,7 @@ Detailed role docs:
 - `playbooks/runtime_tgi.yml`
 - `playbooks/runtime_ollama.yml`
 - `playbooks/runtime_chonkcpp.yml`
+- `playbooks/model_storage.yml`
 - `playbooks/chonkcpp_storage.yml`
 - `playbooks/validate.yml`
 
@@ -632,6 +634,12 @@ before execution. See [recovery steps](docs/sdcpp-deployment.md#recover-from-226
 deployment tests.** [ADR-006](adr/adr-006-sdcpp-runtime.md) remains Proposed until
 CUDA build, model generation/editing, per-GPU memory, LLM co-residency and
 lifecycle results are recorded. This status is distinct from local code checks.
+
+## Shared NFS model storage
+
+Use [one optional `ct_model_nfs` mapping](examples/model-nfs/README.md) for a
+PVE bind or a direct guest mount. Select each model using the runtime's
+existing path variables. Leave the mapping undefined for local deployments.
 
 ## chonk.cpp
 
