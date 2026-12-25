@@ -1,5 +1,5 @@
 ---
-- name: Serve NemoChonk Nano with native Strata in a CUDA-ready CT
+- name: Serve the selected Strata model in a CUDA-ready CT
   hosts: ct_targets
   become: true
   roles:

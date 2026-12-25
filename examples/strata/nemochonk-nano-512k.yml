@@ -9,7 +9,7 @@ ct_runtime_strata_cuda_home: /usr/local/cuda
 ct_runtime_strata_cuda_arch: "86"
 ct_runtime_strata_gpu_ids: [0, 1]
 ct_runtime_strata_context: 524288
-# Optional on v0.2.41. Start smaller and grow the KV cache on demand.
+# Optional on v0.2.42. Start smaller and grow the KV cache on demand.
 # ct_runtime_strata_kv_init: 4096
 ct_runtime_strata_kv: q8_0
 ct_runtime_strata_mtp: false

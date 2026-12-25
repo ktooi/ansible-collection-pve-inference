@@ -62,7 +62,7 @@ or disable downloads. A Hub ID can still trigger a local download.
 | Muse | Set `ct_runtime_muse_inference_local_model` to the .pte file, clear `ct_runtime_muse_inference_variant` and leave `ct_runtime_muse_inference_artifacts` empty. |
 | sd.cpp | Map `ct_runtime_sdcpp_components` to absolute file paths and leave `ct_runtime_sdcpp_artifacts` empty. |
 | Ollama | Set `ct_runtime_ollama_serve_models_path` to a precreated Ollama store below the mount. Disable `ct_runtime_ollama_pull_model` on a read-only share. |
-| Strata | Set `ct_runtime_strata_model_dir` below the mount and use `ct_runtime_strata_mirror_url: ""` for the verified snapshot. |
+| Strata | Set `ct_runtime_strata_model_dir` below the mount and set `ct_runtime_strata_download_models: false` for a staged [Nano or Qwen4 snapshot](../../roles/ct_runtime_strata/README.md). |
 | chonk.cpp | Set `ct_runtime_chonkcpp_model_dir` below the mount, select the GGUF and set `ct_runtime_chonkcpp_download_models: false`. Existing chonk.cpp NFS keys remain supported. |
 
 ## Operations

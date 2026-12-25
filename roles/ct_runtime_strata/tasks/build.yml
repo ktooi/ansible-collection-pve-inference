@@ -5,8 +5,8 @@
     get_checksum: false
   register: ct_runtime_strata_built
 
-- name: Build native Strata when the compiled server is absent
-  when: not ct_runtime_strata_built.stat.executable | default(false)
+- name: Check prerequisites for a new native build
+  when: not ct_runtime_strata_binary and not ct_runtime_strata_built.stat.executable | default(false)
   block:
     - name: Inspect the provisioned CUDA toolkit
       ansible.builtin.stat:
@@ -20,8 +20,11 @@
         that: ct_runtime_strata_nvcc.stat.executable | default(false)
         fail_msg: >-
           Mount or install a toolkit containing nvcc and cuBLAS under {{ ct_runtime_strata_cuda_home }},
-          or set ct_runtime_strata_binary to an existing native HTTP server.
+          or set ct_runtime_strata_binary to a compatible Strata executable.
 
+- name: Check out the release for compilation and for the Qwen4 server
+  when: ct_runtime_strata_model_family == 'qwen4' or not ct_runtime_strata_built.stat.executable | default(false)
+  block:
     - name: Fetch the Strata release without submodules or model files
       ansible.builtin.git:
         repo: https://github.com/Niko1221/Strata.git
@@ -49,25 +52,22 @@
       register: ct_runtime_strata_source_status
       failed_when: ct_runtime_strata_source_status.rc != 0 or ct_runtime_strata_source_status.stdout != ''
 
+- name: Compile the selected CUDA target
+  when: not ct_runtime_strata_binary and not ct_runtime_strata_built.stat.executable | default(false)
+  block:
     - name: Configure the native CUDA target
       ansible.builtin.command:
-        argv:
-          - cmake
-          - -S
-          - "{{ ct_runtime_strata_source_dir }}/engine/src/nemochonk"
-          - -B
-          - "{{ ct_runtime_strata_build_dir }}"
-          - -G
-          - Ninja
-          - -DCMAKE_BUILD_TYPE=Release
-          - "-DCMAKE_CUDA_ARCHITECTURES={{ ct_runtime_strata_cuda_arch }}"
-          - "-DCMAKE_CUDA_COMPILER={{ ct_runtime_strata_cuda_home }}/bin/nvcc"
-          - "-DCUDAToolkit_ROOT={{ ct_runtime_strata_cuda_home }}"
+        argv: >-
+          {{ ['cmake', '-S', ct_runtime_strata_source_dir ~ '/' ~ ct_runtime_strata_profile.source,
+              '-B', ct_runtime_strata_build_dir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
+              '-DCMAKE_CUDA_ARCHITECTURES=' ~ ct_runtime_strata_cuda_arch,
+              '-DCMAKE_CUDA_COMPILER=' ~ ct_runtime_strata_cuda_home ~ '/bin/nvcc',
+              '-DCUDAToolkit_ROOT=' ~ ct_runtime_strata_cuda_home] + ct_runtime_strata_profile.cmake_args }}
 
-    - name: Compile only the native HTTP server
+    - name: Build the selected engine
       ansible.builtin.command:
-        argv: [cmake, --build, "{{ ct_runtime_strata_build_dir }}", --target, strata-nemochonk, --parallel, "{{ ct_runtime_strata_build_jobs }}"]
-      notify: Restart Strata Nano
+        argv: [cmake, --build, "{{ ct_runtime_strata_build_dir }}", --target, "{{ ct_runtime_strata_profile.target }}", --parallel, "{{ ct_runtime_strata_build_jobs }}"]
+      notify: Restart Strata
 
 - name: Read the engine version of the managed Strata build
   ansible.builtin.command:
@@ -77,7 +77,7 @@
 
 - name: Verify the engine version of the managed Strata build
   ansible.builtin.assert:
-    that: ct_runtime_strata_version.stdout | trim == 'strata-nemochonk ' ~ ct_runtime_strata_engine_version
+    that: ct_runtime_strata_version.stdout | trim == ct_runtime_strata_profile.target ~ ' ' ~ ct_runtime_strata_engine_version
     fail_msg: >-
-      Expected strata-nemochonk {{ ct_runtime_strata_engine_version }} for {{ ct_runtime_strata_tag }},
+      Expected {{ ct_runtime_strata_profile.target }} {{ ct_runtime_strata_engine_version }} for {{ ct_runtime_strata_tag }},
       found {{ ct_runtime_strata_version.stdout | trim }} at {{ ct_runtime_strata_executable }}.

@@ -26,4 +26,4 @@ for ordinal in map(int, sys.argv[1:]):
     # CU_DEVICE_ATTRIBUTE_VIRTUAL_ADDRESS_MANAGEMENT_SUPPORTED
     check(cuda.cuDeviceGetAttribute(ctypes.byref(supported), 102, device))
     if not supported.value:
-        sys.exit(f"CUDA device {ordinal} lacks virtual memory management for --elastic 1.")
+        sys.exit(f"CUDA device {ordinal} lacks virtual memory management for KV allocation.")

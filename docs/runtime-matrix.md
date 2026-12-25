@@ -5,7 +5,7 @@
 | 9.1.x  | NVIDIA | vLLM    | Supported   | Main production path |
 | 8.x    | NVIDIA | vLLM    | Supported   | Compatibility path |
 | 9.0.x  | NVIDIA | vLLM    | Best-effort | Validate before production use |
-| 9.1.x  | NVIDIA | [Strata](../roles/ct_runtime_strata/README.md) | Deployment pending | Native NemoChonk Nano MXFP4, one or two CUDA GPUs, 512K trial |
+| 9.1.x  | NVIDIA | [Strata](../roles/ct_runtime_strata/README.md) | Deployment pending | NemoChonk Nano MXFP4 (1–2 CUDA GPUs) and Qwen4 35B-A3B UD-Q4_K_XL GGUF (1–4), 512K trials |
 | 9.1.x  | NVIDIA | [Muse Inference](../roles/ct_runtime_muse_inference/README.md) | Deployment pending | Glimmer 1.5/1.0 CUDA wheel, driver supporting CUDA 13.2 |
 | 9.1.x  | NVIDIA | SGLang  | Planned     | Role available; validation in progress |
 | 9.1.x  | NVIDIA | TGI     | Planned     | Role available; validation in progress |

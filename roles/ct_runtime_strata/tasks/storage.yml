@@ -9,11 +9,13 @@
       - "{{ ct_runtime_strata_model_dir }}"
       - "{{ ct_runtime_strata_files | to_json }}"
       - "{{ ct_runtime_strata_storage_reserve_gib }}"
+      - "{{ ct_runtime_strata_verify_model_hash | int }}"
+      - "{{ ct_runtime_strata_download_models | int }}"
     stdin: "{{ lookup('ansible.builtin.file', 'check_storage.py') }}"
   changed_when: false
   register: ct_runtime_strata_storage
 
 - name: Require a mirror for missing or damaged files
   ansible.builtin.assert:
-    that: ct_runtime_strata_mirror_url | length > 0 or ct_runtime_strata_storage.stdout | from_json | length == 0
-    fail_msg: "Set ct_runtime_strata_mirror_url or stage these pinned files: {{ ct_runtime_strata_storage.stdout }}"
+    that: ct_runtime_strata_download_models or ct_runtime_strata_storage.stdout | from_json | length == 0
+    fail_msg: "Enable ct_runtime_strata_download_models with ct_runtime_strata_mirror_url or stage these pinned files: {{ ct_runtime_strata_storage.stdout }}"

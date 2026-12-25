@@ -63,7 +63,7 @@ flowchart TD
     S[playbooks/runtime_strata.yml] --> T[role: ct_runtime_strata]
     T --> G
     T --> H2
-    T --> U[(Strata Nano systemd service)]
+    T --> U[(Strata systemd service)]
 
     I[playbooks/validate.yml] --> J[role: ct_validate]
 
@@ -586,11 +586,14 @@ For separate STT and image CTs sharing the same host GPUs, see
 
 ## Strata
 
-The [Strata role](roles/ct_runtime_strata/README.md) serves the official Mistral
-NemoChonk Nano MXFP4 snapshot on one or two CUDA GPUs. Set the mirror URL and
-dedicated mount in the [512K example](examples/strata/nemochonk-nano-512k.yml).
-Allow at least 64 GiB of free space on both the mount and backing pool for the
-first download. GPU deployment validation is pending.
+The [Strata role](roles/ct_runtime_strata/README.md) serves text chat in a CUDA-ready CT.
+Choose a 512K example and point it at a dedicated local or NFS mount.
+
+- [NemoChonk Nano](examples/strata/nemochonk-nano-512k.yml) uses Mistral MXFP4 safetensors on one or two GPUs. This is the default.
+- [Qwen4 35B-A3B](examples/strata/qwen4-35b-512k.yml) uses Unsloth UD-Q4_K_XL GGUF on one to four GPUs.
+
+Allow at least 64 GiB for a new Nano download or 39 GiB for Qwen4 on the mount
+and backing storage. GPU deployment validation is pending.
 
 ## Muse Inference
 

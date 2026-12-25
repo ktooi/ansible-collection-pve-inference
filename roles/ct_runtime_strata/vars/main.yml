@@ -1,18 +1,47 @@
 ---
 # tools/packaging/nemochonk/build.py normally ships ncx under the same executable name.
-ct_runtime_strata_tag: v0.2.41
-ct_runtime_strata_revision: b931c30634583e5db46bb8ef95433b13d588c249
-ct_runtime_strata_engine_version: "0.1.93"
+ct_runtime_strata_tag: v0.2.42
+ct_runtime_strata_revision: 64056e7d70b1a39ab2a69bb5bb33896e881a7bfd
+ct_runtime_strata_engine_version: "0.1.94"
+ct_runtime_strata_profiles:
+  nemochonk:
+    format: safetensors
+    directory: NemoChonk-Nano-95B-A7B-Preview
+    model_id: nemochonk-nano
+    port: 8310
+    kv: q8_0
+    max_gpus: 2
+    files: "{{ ct_runtime_strata_nemochonk_files }}"
+    target: strata-nemochonk
+    source: engine/src/nemochonk
+    cmake_args: []
+    packages: []
+  qwen4:
+    format: gguf
+    directory: Qwen4-35B-A3B-GGUF/UD-Q4_K_XL
+    model_id: qwen4
+    port: 8311
+    kv: int8
+    max_gpus: 4
+    files: "{{ ct_runtime_strata_qwen4_files }}"
+    target: strata
+    source: engine
+    cmake_args: [-DSTRATA_ENABLE_CUDA=ON, -DSTRATA_BUILD_TESTS=OFF, -DSTRATA_GEOMETRY=q4_lite]
+    packages: [git, python3-venv, python3-packaging]
+ct_runtime_strata_profile: "{{ ct_runtime_strata_profiles[ct_runtime_strata_model_family] }}"
 ct_runtime_strata_packages: [acl, sudo, ca-certificates, python3, util-linux]
 ct_runtime_strata_build_packages: [build-essential, git, cmake, ninja-build]
 ct_runtime_strata_source_dir: "{{ ct_runtime_strata_home }}/source-{{ ct_runtime_strata_revision }}"
 ct_runtime_strata_build_dir: >-
-  {{ ct_runtime_strata_home }}/build-{{ ct_runtime_strata_revision }}-{{ ct_runtime_strata_cuda_arch }}-{{ (ct_runtime_strata_cuda_home | hash('sha256'))[:10] }}
-ct_runtime_strata_executable: "{{ ct_runtime_strata_binary or ct_runtime_strata_build_dir ~ '/strata-nemochonk' }}"
+  {{ ct_runtime_strata_home }}/build-{{ ct_runtime_strata_revision }}-{{ ct_runtime_strata_cuda_arch }}-{{ (ct_runtime_strata_cuda_home | hash('sha256'))[:10] }}-{{ ct_runtime_strata_model_family }}
+ct_runtime_strata_executable: "{{ ct_runtime_strata_binary or ct_runtime_strata_build_dir ~ '/' ~ ct_runtime_strata_profile.target }}"
+ct_runtime_strata_terminal: "{{ ct_runtime_strata_source_dir }}/terminal"
+ct_runtime_strata_venv: "{{ ct_runtime_strata_home }}/venv-{{ ct_runtime_strata_revision }}"
+ct_runtime_strata_config: "{{ ct_runtime_strata_home }}/{{ ct_runtime_strata_service_name }}.json"
 ct_runtime_strata_probe_host: "{{ '127.0.0.1' if ct_runtime_strata_bind_host == '0.0.0.0' else ct_runtime_strata_bind_host }}"
 ct_runtime_strata_api: "http://{{ ct_runtime_strata_probe_host }}:{{ ct_runtime_strata_port }}"
 # https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/tree/001e8a39c5a0559a4da5683056bcc5547f0a2a18
-ct_runtime_strata_files:
+ct_runtime_strata_nemochonk_files:
   - name: consolidated-00001-of-00004.safetensors
     size: 19998636842
     sha256: f7a6ffbcbe96242076b318ede8d13e9e38564722a32408d8518a8120ba25ba3e
@@ -34,3 +63,14 @@ ct_runtime_strata_files:
   - name: tekken.json
     size: 33528416
     sha256: 27aeaa4a09f008272de4fb4636d39e11822ac0fe6b6c7431344a191d8f1bb70c
+
+# Strata terminal/strata_control/qwen4_family.py, GGUF_QUANTS and GGUF_PLE_SHARDS.
+# https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c/UD-Q4_K_XL
+ct_runtime_strata_qwen4_files:
+  - name: Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+    size: 24719106144
+    sha256: df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6
+  - name: Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf
+    size: 11520258240
+    sha256: 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4
+ct_runtime_strata_files: "{{ ct_runtime_strata_profile.files }}"

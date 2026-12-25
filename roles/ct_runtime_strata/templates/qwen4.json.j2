@@ -1,0 +1,23 @@
+{
+  "arch": "qwen4exp_q4_lite",
+  "exe": "{{ ct_runtime_strata_executable }}",
+  "cwd": "{{ ct_runtime_strata_terminal }}",
+  "tokenizer": "{{ ct_runtime_strata_cache }}/pack/tokenizer",
+  "model_name": "{{ ct_runtime_strata_served_model_name }}",
+  "gpu": {{ ct_runtime_strata_gpu_ids | to_json }},
+  "layer_split": "auto",
+  "drafting": "off",
+  "args": [
+    "--pack", "{{ ct_runtime_strata_cache }}/pack",
+    "--native", "{{ ct_runtime_strata_model_dir }}/{{ ct_runtime_strata_files[0].name }}",
+    "--ple-gguf", "{{ ct_runtime_strata_model_dir }}/{{ ct_runtime_strata_files[1].name }}",
+    "--expert-profile", "{{ ct_runtime_strata_cache }}/expert-profile.bin",
+    "--expert-cache", "auto", "--prefill", "4096", "--spec", "2",
+    "--vram-reserve-mib", "{{ (ct_runtime_strata_vram_reserve_gib * 1024) | int }}",
+    "--kv", "{{ ct_runtime_strata_kv }}",
+{% if ct_runtime_strata_kv_resident %}
+    "--kv-resident", "{{ ct_runtime_strata_kv_resident }}",
+{% endif %}
+    "--max-context", "{{ ct_runtime_strata_context }}"
+  ]
+}

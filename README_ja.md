@@ -61,7 +61,7 @@ flowchart TD
     S[playbooks/runtime_strata.yml] --> T[role: ct_runtime_strata]
     T --> G
     T --> H2
-    T --> U[(Strata Nano systemd service)]
+    T --> U[(Strata systemd service)]
 
     I[playbooks/validate.yml] --> J[role: ct_validate]
 
@@ -547,10 +547,14 @@ STT 用と画像生成用の CT で同じホスト GPU を共有する構成は�
 
 ## Strata
 
-[Strata Role](roles/ct_runtime_strata/README.md) は Mistral 公式の NemoChonk Nano
-MXFP4 を CUDA GPU 1〜2 枚で配信します。[512K 設定例](examples/strata/nemochonk-nano-512k.yml)
-のミラー URL と専用マウントを指定してください。初回取得では CT と PVE の物理ストレージの
-両方で 64 GiB 以上の空きが必要です。実機での検証は未完了です。
+[Strata Role](roles/ct_runtime_strata/README.md) で CUDA 対応 CT にテキスト生成 API を構築できます。
+512K の設定例からモデルを選び、専用のローカルマウントまたは NFS を指定してください。
+
+- 既定の [NemoChonk Nano](examples/strata/nemochonk-nano-512k.yml) は Mistral 公式の MXFP4 safetensors を GPU 1〜2 枚で配信します。
+- [Qwen4 35B-A3B](examples/strata/qwen4-35b-512k.yml) は Unsloth の UD-Q4_K_XL GGUF を GPU 1〜4 枚で配信します。
+
+新規ダウンロード時はマウント先とその物理ストレージに Nano で 64 GiB 以上、Qwen4 で 39 GiB 以上の空きが必要です。
+GPU 実機での検証は未完了です。
 
 ## Muse Inference
 

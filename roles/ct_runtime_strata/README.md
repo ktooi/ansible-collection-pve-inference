@@ -1,9 +1,16 @@
 # ct_runtime_strata
 
-Serve the [official Mistral NemoChonk Nano 95B A7B Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/tree/001e8a39c5a0559a4da5683056bcc5547f0a2a18)
-through the native Strata OpenAI HTTP server in a CUDA-ready CT. This first
-profile targets text chat with the original MXFP4 experts. GPU deployment
-and long-context acceptance are pending.
+Serve text chat through an OpenAI-compatible endpoint in an NVIDIA CT.
+Select one of these profiles with `ct_runtime_strata_model_family`. Each
+profile defines a supported model, engine, file manifest and API checks.
+
+| Family | Weights | CUDA devices | Default service and endpoint |
+|---|---|---|---|
+| `nemochonk` (default) | [Mistral Nano 95B A7B Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/tree/001e8a39c5a0559a4da5683056bcc5547f0a2a18) MXFP4 safetensors | 1–2 | `strata-nemochonk.service`, `http://127.0.0.1:8310/v1` |
+| `qwen4` | [Unsloth Qwen4 35B-A3B](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c/UD-Q4_K_XL) UD-Q4_K_XL GGUF | 1–4 | `strata-qwen4.service`, `http://127.0.0.1:8311/v1` |
+
+GPU deployment and long-context acceptance are pending. Switching profiles
+leaves the old unit running. Stop competing services first when sharing GPUs.
 
 ## Before deploying
 
@@ -12,26 +19,80 @@ and long-context acceptance are pending.
   selected CUDA ordinals. Allow host RAM for CPU experts as well as VRAM.
 - For a source build, provide a compatible CUDA development toolkit with
   nvcc and cuBLAS, plus outbound GitHub and apt access. The role installs
-  CMake (3.24 or later required), Ninja and a C++ compiler. It builds the native `strata-nemochonk` target from
-  [Strata v0.2.41](https://github.com/Niko1221/Strata/tree/b931c30634583e5db46bb8ef95433b13d588c249/engine/src/nemochonk)
-  and checks for engine version `0.1.93` before any model transfer.
-  The [packaging script](https://github.com/Niko1221/Strata/blob/v0.2.41/tools/packaging/nemochonk/build.py#L185-L188)
+  CMake (3.24 or later required), Ninja and a C++ compiler. It builds the selected target from
+  [Strata v0.2.42](https://github.com/Niko1221/Strata/tree/64056e7d70b1a39ab2a69bb5bb33896e881a7bfd/engine)
+  and checks for engine version `0.1.94` before any model transfer.
+  For Nano use only the native `strata-nemochonk` CMake target.
+  The [packaging script](https://github.com/Niko1221/Strata/blob/v0.2.42/tools/packaging/nemochonk/build.py#L185-L188)
   can distribute the pack-only `ncx` engine under the same executable name.
   Check for `--kv-init`, `--served-model-name` and safetensors in `--help`
   before using a prebuilt executable. The role leaves a supplied binary in place.
 - Check `pvesm status` and `lvs -o lv_name,lv_size,data_percent,metadata_percent,lv_health_status`
   on the host. Mount a **separate filesystem** in the CT for models. Allow
-  **at least 64 GiB free** for a new snapshot with the default reserve,
+  at least **64 GiB for Nano** or **39 GiB for Qwen4** for a new download with the default reserve,
   plus headroom for filesystem overhead and other guests. A thin logical
   volume's advertised free space can exceed its pool's physical free space.
   The role checks the guest mount and available blocks. It cannot see the
   host pool. It never creates or resizes volumes. For NFS use the
   [shared mount settings](../../examples/model-nfs/README.md) below.
 - Use a dedicated directory on that mount. Keep symlinks, extra weight
-  shards and GGUF files out of the directory. Allow space on the CT root
+  shards and other models out of the directory. Allow space on the CT root
   disk for packages, source and build files.
 
-## Mirror and deploy
+## Qwen4 from a shared model repository
+
+On the mirror host, set `webroot` to the exported repository root. This
+downloads the two GGUF shards (36,239,364,384 bytes). The role uses the
+[upstream file sizes and SHA-256 pins](https://github.com/Niko1221/Strata/blob/v0.2.42/terminal/strata_control/qwen4_family.py).
+This is a third-party quantization. A matching hash identifies the release
+bytes and does not assess the model's behavior. NVIDIA and RadixArk NVFP4
+safetensors, arbitrary GGUF quants and `.strata` packs are unsupported here.
+
+```bash
+webroot=/srv/models
+repo=unsloth/Qwen4-35B-A3B-GGUF
+hf download "$repo" --revision 252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c \
+  --include 'UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-*-of-00002.gguf' \
+  --local-dir "$webroot/huggingface.co/$repo"
+```
+
+On the controller, copy the [Qwen4 example](../../examples/strata/qwen4-35b-512k.yml).
+It uses a pre-staged mount, four SM86 devices, one conversation and a
+524288-token context. Set `ct_model_nfs` for [NFS](#read-directly-from-nfs)
+or use an existing separate filesystem at `ct_runtime_strata_model_mount`.
+For HTTP staging point `ct_runtime_strata_mirror_url` at the `UD-Q4_K_XL`
+directory and enable `ct_runtime_strata_download_models`.
+
+```bash
+cp examples/strata/qwen4-35b-512k.yml ~/qwen4.yml
+# Set the CT mount, GPU IDs and listener in ~/qwen4.yml.
+ansible-playbook -i inventory/ playbooks/runtime_strata.yml --limit ct-strata -e @"$HOME/qwen4.yml" --check
+ansible-playbook -i inventory/ playbooks/runtime_strata.yml --limit ct-strata -e @"$HOME/qwen4.yml"
+```
+
+The role compiles `strata` with CUDA and `STRATA_GEOMETRY=q4_lite`. A supplied
+engine must report the pinned version and geometry. Both modes require GitHub
+access for the initial source checkout and a Python package index for the
+release's pinned `terminal/requirements.txt` in a dedicated venv. The
+[upstream direct preparation tool](https://github.com/Niko1221/Strata/blob/v0.2.42/terminal/tools/qwen4_direct.py)
+creates tokenizer data and maps in the service home. Both shards remain on
+the mount. Keep them available and immutable during inference. A path or
+timestamp change rebuilds the local cache. Older cache directories are retained.
+A slow NAS can affect cold starts and inference when weights leave memory.
+
+The systemd unit runs `terminal/serve/server.py --engine strata --offline`
+with automatic layer splitting. Qwen4 uses GPU IDs in PCI bus order. Older
+KV pages can spill to host RAM. The default resident window at 512K is
+32768 tokens. Check available RAM and VRAM before sending long requests.
+On the CT, verify `loaded: true`, `family: qwen4` and `max_context: 524288`.
+
+```bash
+curl -fsS http://127.0.0.1:8311/health
+curl -fsS http://127.0.0.1:8311/v1/models
+journalctl -u strata-qwen4.service -b --no-pager -n 80
+```
+
+## Nano from an HTTP mirror
 
 On the mirror host, set `webroot` to the directory served by HTTP. The
 following example downloads 63,329,284,335 bytes. Serve the actual files,
@@ -52,27 +113,33 @@ or damaged files with `ct_model_artifacts`. The mirror uses direct HTTP(S)
 without proxy discovery. The staging directory and files are root-owned.
 Alternatively, mount the verified mirror directory tree read-only, set
 `ct_runtime_strata_mirror_url: ""` and point `ct_runtime_strata_model_dir`
-at the snapshot below the mount. In either mode the role reads every existing
-weight to verify SHA-256 on each run.
+at the snapshot below the mount. By default the role verifies SHA-256 on each run.
 
-### Read directly from NFS
+## Read directly from NFS
 
 Use the [common NFS example](../../examples/model-nfs/README.md). Prepare
 the PVE bind with `playbooks/model_storage.yml` for an unprivileged guest,
 or choose a direct mount on an authorized guest. Pass the same
 `ct_model_nfs` mapping to `playbooks/runtime_strata.yml` along with these
-variables for an existing snapshot.
+variables for an existing Nano snapshot. For Qwen4 use its example above.
 
 ```yaml
-ct_runtime_strata_mirror_url: ""
+ct_runtime_strata_download_models: false
 ct_runtime_strata_model_dir: "{{ ct_model_nfs.path }}/huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview"
 ```
 
 The guest verifies the export before deployment. On NFS the Strata account
 reads the files for validation so a root-squashed client can use pre-staged
-weights. Ensure that account has read and traversal access. Allow for a full
-snapshot read on each deployment. Startup checks the export and mode again.
+weights. Ensure that account has read and traversal access.
+
+After independently verifying a trusted, immutable export, set
+`ct_runtime_strata_verify_model_hash: false` to skip the full read. Size and
+format checks still run and cannot detect all same-size corruption.
+Downloads always require the pinned SHA-256.
+Startup checks the export and mode again.
 Mirror repairs need a writable share that permits root-owned transfers.
+
+### Deploy Nano
 
 Run on the controller from a collection checkout on the Ansible collections
 path. The target must belong to `ct_targets`. Check mode validates settings only.
@@ -94,7 +161,7 @@ The model revision is unchanged, so verified shards are reused.
 
 With `ct_runtime_strata_binary` set, select the new native executable yourself.
 Use a new path for the update so the unit changes and systemd restarts the
-service. The role checks CLI capabilities and leaves version selection to you.
+service. For Nano the role checks CLI capabilities and leaves version selection to you.
 
 ## Variables
 
@@ -102,31 +169,35 @@ All keys below have the prefix `ct_runtime_strata_`. See [defaults](defaults/mai
 
 | Suffix | Default | Purpose |
 |---|---|---|
+| `model_family`, `model_format` | `nemochonk`, derived | Supported pairs are `nemochonk` / `safetensors` and `qwen4` / `gguf`. |
+| `download_models` | true if mirror set | Allow repairs from the configured mirror. False requires a complete staged directory. |
+| `verify_model_hash` | true | Verify SHA-256 of existing files on each run. |
 | `binary` | empty | Existing native executable path. Empty builds the pinned source as the service user. |
 | `cuda_home`, `cuda_arch`, `build_jobs` | `/usr/local/cuda`, `"86"`, 2 | Build toolkit, CMake SM target for RTX 3090, parallel jobs. |
 | `ld_library_path` | CUDA and NVIDIA library paths | Used for CUDA probes, build, CLI and service. |
 | `user`, `group`, `home` | `strata`, `strata`, `/var/lib/strata` | Dedicated runtime account and build workspace. |
 | `supplementary_groups` | `[]` | Append existing guest groups for GPU access. |
-| `service_name` | `strata-nemochonk.service` | Dedicated systemd unit. |
-| `model_mount`, `model_dir` | `/mnt/models`, its `NemoChonk-Nano-95B-A7B-Preview` subdirectory | Mount and absolute local model directory. |
+| `service_name` | `strata-<family>.service` | Dedicated systemd unit. |
+| `model_mount`, `model_dir` | `/mnt/models`, profile subdirectory | Mount and absolute local model directory. |
 | `mirror_url`, `download_timeout` | empty, 600 | Optional HTTP(S) directory without credentials or query string, socket timeout in seconds. |
 | `storage_reserve_gib` | 5 | Extra free space required when downloading. |
-| `served_model_name` | `nemochonk-nano` | Model ID for OpenAI clients. |
-| `bind_host`, `port` | `127.0.0.1`, 8310 | IPv4 listener. This server has no authentication. Prefer an SSH tunnel or an authenticated reverse proxy for remote clients. |
-| `gpu_ids` | `[0, 1]` | One CUDA ordinal or two distinct ordinals for pipeline splitting. |
+| `served_model_name` | `nemochonk-nano` or `qwen4` | Model ID for OpenAI clients. |
+| `bind_host`, `port` | `127.0.0.1`, 8310 or 8311 | IPv4 listener. This server has no authentication. Prefer an SSH tunnel or an authenticated reverse proxy for remote clients. |
+| `gpu_ids` | `[0, 1]` | Distinct indices, up to two for Nano or four for Qwen4. |
 | `vram_reserve_gib` | 1.5 | Per-GPU headroom for expert cache sizing. This does not cap total GPU memory. |
-| `context`, `kv` | 524288, `q8_0` | Combined input/output limit and KV format (`bf16`, `q8_0`, `q4_0`). |
-| `kv_init` | `context` | Initial KV allocation in tokens, from 256 through `context`. |
-| `mtp` | false | Use the embedded speculative head at depth 2 when enabled. |
+| `context`, `kv` | 524288, profile KV | Combined limit. Nano uses `q8_0` (also `bf16`, `q4_0`), Qwen4 uses `int8` (also `fp16`). |
+| `kv_init` | `context` | Nano initial KV allocation in tokens, from 256 through `context`. |
+| `kv_resident` | 32768 for Qwen4 at 64K or longer, else 0 | GPU-resident KV window for Qwen4. Zero disables streaming. |
+| `mtp` | false | Nano only. Use the embedded speculative head at depth 2 when enabled. |
 | `readiness_retries`, `readiness_delay` | 120, 5 | Health retries and seconds between retries. |
 | `test_generation` | false | Send one short completion after the API checks. Enabled in the example. |
 
-## Acceptance
+## Nano acceptance
 
 By default the service maps the full context at startup. Strata
 [fixed a VRAM reserve issue in v0.2.39](https://github.com/Niko1221/Strata/issues/10711#issuecomment-7974422537)
 that affected fresh 522K requests during elastic growth. To start with a smaller
-KV cache on v0.2.41, set `ct_runtime_strata_kv_init: 4096`. The service keeps
+KV cache on v0.2.42, set `ct_runtime_strata_kv_init: 4096`. The service keeps
 `--elastic 1` and the same `--ctx` limit. The engine can use the available
 VRAM for experts. Test retrieval on a fresh long request before relying on it.
 

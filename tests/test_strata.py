@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ROLE = ROOT / "roles/ct_runtime_strata"
 STORAGE = runpy.run_path(str(ROLE / "files/check_storage.py"))
 PINS = yaml.safe_load((ROLE / "vars/main.yml").read_text())
-MANIFEST = PINS["ct_runtime_strata_files"]
+MANIFEST = PINS["ct_runtime_strata_nemochonk_files"]
 
 
 class StorageTests(unittest.TestCase):
@@ -30,6 +30,25 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(sum(f["size"] for f in MANIFEST), 63329284335)
         for entry in MANIFEST:
             self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
+
+    def test_qwen4_pins_and_hash_opt_out(self):
+        shards = PINS["ct_runtime_strata_qwen4_files"]
+        self.assertEqual(len(shards), 2)
+        self.assertEqual(sum(f["size"] for f in shards), 36239364384)
+        for entry in shards:
+            self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.gguf"
+            path.write_bytes(b"GGUF")
+            entry = dict(size=4, sha256="0" * 64)
+            self.assertFalse(STORAGE["matches"](path, entry, True))
+            self.assertTrue(STORAGE["matches"](path, entry, False))
+            path.write_bytes(b"bad")
+            self.assertFalse(STORAGE["matches"](path, entry, False))
+            link = path.with_suffix(".link")
+            link.symlink_to(path)
+            with self.assertRaisesRegex(SystemExit, "non-regular"):
+                STORAGE["matches"](link, entry, False)
 
     def test_reject_unmounted_and_short_on_space(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -54,6 +73,7 @@ class StrataTests(unittest.TestCase):
         self.root = Path(tmp.name)
         collection = self.root / "collections/ansible_collections/ktooi/pve_inference"
         role = collection / "roles/ct_runtime_strata"
+        self.role = role
         shutil.copytree(ROLE, role)
         (collection / "plugins").symlink_to(ROOT / "plugins")
         common = collection / "roles/ct_runtime_common/tasks"
@@ -90,11 +110,12 @@ esac
         del template["owner"], template["group"]
         service.write_text(yaml.safe_dump([s for s in steps if "ansible.builtin.systemd_service" not in s]))
         (role / "handlers/main.yml").write_text(
-            "- name: Restart Strata Nano\n  ansible.builtin.debug: {msg: 'restart requested'}\n")
+            "- name: Restart Strata\n  ansible.builtin.debug: {msg: 'restart requested'}\n")
 
         self.files = {f["name"]: f["name"].encode() for f in MANIFEST}
         self.gets = []
         self.posts = []
+        self.health = dict(status="ok", arch="nemochonk", model="nemochonk-nano", max_ctx=524288, gpus=2, mtp=False)
         fixture = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -111,10 +132,9 @@ esac
 
             def do_GET(self):
                 if self.path == "/health":
-                    self.respond(dict(status="ok", arch="nemochonk", model="nemochonk-nano",
-                                      max_ctx=524288, gpus=2, mtp=False))
+                    self.respond(fixture.health)
                 elif self.path == "/v1/models":
-                    self.respond({"data": [{"id": "nemochonk-nano"}]})
+                    self.respond({"data": [{"id": fixture.health["model"]}]})
                 else:
                     fixture.gets.append(self.path)
                     self.respond(fixture.files[self.path.lstrip("/")])
@@ -189,6 +209,105 @@ esac
         self.assertIn("restart requested", self.play())
         self.assertIn(f"-M {self.mount} -S nas:/export -t nfs,nfs4 -O ro", self.unit.read_text())
         self.assertIn("changed=0", self.play())
+        self.assertFalse(self.gets)
+
+    def test_qwen4_validation(self):
+        self.values.update(ct_runtime_strata_model_family="qwen4", ct_runtime_strata_model_format="safetensors")
+        self.assertIn("qwen4 requires gguf", self.play(False))
+        self.values["ct_runtime_strata_model_format"] = "gguf"
+        self.assertIn("Use int8 or fp16", self.play(False))  # Nano's q8_0
+        self.values.update(ct_runtime_strata_kv="int8", ct_runtime_strata_download_models=False)
+        self.values.pop("ct_runtime_strata_files")
+        output = self.play(False)
+        self.assertIn("Enable ct_runtime_strata_download_models", output)
+        for shard in PINS["ct_runtime_strata_qwen4_files"]:
+            self.assertIn(shard["name"], output)
+        self.assertFalse(self.gets)
+        self.assertFalse(self.unit.exists())
+
+    @unittest.skipUnless(shutil.which("git"), "requires Git")
+    def test_qwen4_gguf(self):
+        # Use the real role against an offline Git fixture, two tiny shards and an HTTP server.
+        upstream = self.root / "upstream"
+        terminal = upstream / "terminal"
+        for folder in ("strata_control", "serve", "tools"):
+            (terminal / folder).mkdir(parents=True)
+        (terminal / "requirements.txt").write_text("--no-index\n")
+        (terminal / "serve/server.py").write_text("import sys\nassert sys.argv[1:] == ['--help']\n")
+        (terminal / "strata_control/qwen4_family.py").write_text(
+            "def ensure_gguf_profile(path, backend):\n    path.write_text(backend)\n")
+        (terminal / "tools/gguf_reader.py").write_text("""
+from types import SimpleNamespace
+class GGUFFile:
+    def __init__(self, path):
+        self.metadata = {"general.architecture": "qwen4exp", "qwen4exp.block_count": 41,
+                         "qwen4exp.nextn_predict_layers": 1}
+        self.tensors = [SimpleNamespace(name=path.read_text())]
+""")
+        (terminal / "tools/qwen4_direct.py").write_text("""
+from pathlib import Path
+import argparse
+parser = argparse.ArgumentParser()
+parser.add_argument('--gguf')
+parser.add_argument('--out')
+args = parser.parse_args()
+out = Path(args.out) / 'pack'
+(out / 'tokenizer').mkdir(parents=True, exist_ok=True)
+for f in ('native_experts.txt', 'index.txt', 'dense.bin', 'tokenizer/merges.txt',
+          'tokenizer/vocab.json', 'tokenizer/token_type.json', 'tokenizer/tokenizer.json'):
+    (out / f).write_text(args.gguf)
+""")
+        for cmd in [["init", "-q"], ["add", "."], ["commit", "-qm", "fixture"], ["tag", "test"]]:
+            subprocess.run(["git", "-c", "user.name=fixture", "-c", "user.email=test@example.org", *cmd],
+                           cwd=upstream, check=True)
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=upstream, text=True).strip()
+        build = self.role / "tasks/build.yml"
+        build.write_text(build.read_text().replace("https://github.com/Niko1221/Strata.git", upstream.as_uri()))
+        (self.role / "files/check_cuda.py").write_text(
+            "import os, sys\nassert sys.argv[1:] == ['0','1','2','3']\nassert os.getenv('CUDA_DEVICE_ORDER') == 'PCI_BUS_ID'\n")
+        self.engine.write_text(f"""#!/bin/sh
+case "$1" in
+  --version) echo 'strata {PINS["ct_runtime_strata_engine_version"]}' ;;
+  --geometry) echo q4_lite ;;
+  *) exit 2 ;;
+esac
+""")
+        self.health = dict(status="ok", service="strata", family="qwen4", model="qwen4", loaded=True, max_context=524288)
+        self.files = {f["name"]: tensor for f, tensor in zip(PINS["ct_runtime_strata_qwen4_files"],
+                      [b"blk.0.attn_qkv_gate.weight", b"per_layer_token_embd.weight"])}
+        port = self.values["ct_runtime_strata_port"]
+        self.values.update(yaml.safe_load((ROOT / "examples/strata/qwen4-35b-512k.yml").read_text()))
+        self.values.update(
+            ct_runtime_strata_tag="test", ct_runtime_strata_revision=revision,
+            ct_runtime_strata_port=port, ct_runtime_strata_model_dir=str(self.model),
+            ct_runtime_strata_files=[dict(name=k, size=len(v), sha256=hashlib.sha256(v).hexdigest())
+                                     for k, v in self.files.items()],
+            ct_runtime_strata_download_models=True, ct_runtime_strata_readiness_delay=1)
+        self.assertIn("restart requested", self.play())
+        self.assertCountEqual(self.gets, ["/" + k for k in self.files])
+        self.assertEqual(self.posts[0][1]["reasoning_effort"], "off")
+        config = self.root / "strata-qwen4.service.json"
+        params = json.loads(config.read_text())
+        self.assertEqual(params["gpu"], [0, 1, 2, 3])
+        self.assertEqual(params["arch"], "qwen4exp_q4_lite")
+        self.assertEqual(params["layer_split"], "auto")
+        args = dict(zip(params["args"][::2], params["args"][1::2]))
+        self.assertEqual(args["--max-context"], "524288")
+        self.assertEqual(args["--kv-resident"], "32768")
+        self.assertEqual(args["--kv"], "int8")
+        first, second = (self.model / k for k in self.files)
+        self.assertEqual(args["--native"], str(first))
+        self.assertEqual(args["--ple-gguf"], str(second))
+        self.assertIn(f"--engine strata --config {config} --offline", self.unit.read_text())
+        self.assertNotIn("--gpu-ids", self.unit.read_text())
+        self.gets.clear()
+        self.values["ct_runtime_strata_download_models"] = False
+        self.values["ct_runtime_strata_verify_model_hash"] = False
+        self.assertIn("changed=0", self.play())
+        (Path(params["tokenizer"]) / "vocab.json").unlink()
+        self.assertIn("restart requested", self.play())
+        second.write_bytes(b"x" * second.stat().st_size)
+        self.assertIn("lacks the Qwen4 PLE table", self.play(False))
         self.assertFalse(self.gets)
 
     def test_elastic_kv_growth(self):

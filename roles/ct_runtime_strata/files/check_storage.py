@@ -1,4 +1,4 @@
-"""Plan a pinned Nano snapshot on an existing, dedicated CT filesystem."""
+"""Plan a pinned Strata snapshot on an existing, dedicated CT filesystem."""
 
 import hashlib
 import json
@@ -21,11 +21,13 @@ def verify_mount(mount, model):
             sys.exit(f"Unexpected nested mount {parent}.")
 
 
-def matches(path, entry):
+def matches(path, entry, verify_hash):
     if path.is_symlink() or (path.exists() and not path.is_file()):
         sys.exit(f"Refusing non-regular artifact {path.name}.")
     if not path.exists() or path.stat().st_size != entry["size"]:
         return False
+    if not verify_hash:
+        return True
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         for buf in iter(lambda: stream.read(4 * 1024**2), b""):
@@ -33,7 +35,7 @@ def matches(path, entry):
     return digest.hexdigest() == entry["sha256"]
 
 
-def plan(mount, model, files, reserve_gib):
+def plan(mount, model, files, reserve_gib, verify_hash=True, download=True):
     verify_mount(mount, model)
     names = {entry["name"] for entry in files}
     if model.exists():
@@ -41,8 +43,8 @@ def plan(mount, model, files, reserve_gib):
             # Strata scans all shards and can switch formats if a GGUF is present.
             if path.name not in names and path.suffix.lower() in {".safetensors", ".gguf"}:
                 sys.exit(f"Unexpected model file {path.name}. Use a dedicated snapshot directory.")
-    pending = [f for f in files if not matches(model / f["name"], f)]
-    if pending:
+    pending = [f for f in files if not matches(model / f["name"], f, verify_hash)]
+    if pending and download:
         stats = os.statvfs(mount)
         free = stats.f_bavail * stats.f_frsize
         needed = sum(f["size"] for f in pending) + reserve_gib * 1024**3
@@ -54,4 +56,5 @@ def plan(mount, model, files, reserve_gib):
 
 
 if __name__ == "__main__":
-    print(json.dumps(plan(Path(sys.argv[1]), Path(sys.argv[2]), json.loads(sys.argv[3]), int(sys.argv[4]))))
+    print(json.dumps(plan(Path(sys.argv[1]), Path(sys.argv[2]), json.loads(sys.argv[3]), int(sys.argv[4]),
+                          verify_hash=sys.argv[5] == "1", download=sys.argv[6] == "1")))
