@@ -160,12 +160,12 @@ esac
             ct_runtime_strata_mirror_url=f"http://127.0.0.1:{port}/", ct_runtime_strata_readiness_retries=1,
         )
 
-    def play(self, success=True):
+    def play(self, success=True, *, timeout=90):
         playbook = self.root / "play.yml"
         playbook.write_text("- hosts: localhost\n  gather_facts: false\n  roles: [ktooi.pve_inference.ct_runtime_strata]\n")
         result = subprocess.run(
             ["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook), "-e", json.dumps(self.values)],
-            text=True, capture_output=True, timeout=90,
+            text=True, capture_output=True, timeout=timeout,
             env=dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_HOME=str(self.root / "ansible"),
                      ANSIBLE_COLLECTIONS_PATH=str(self.root / "collections")))
         output = result.stdout + result.stderr
@@ -283,7 +283,8 @@ esac
             ct_runtime_strata_files=[dict(name=k, size=len(v), sha256=hashlib.sha256(v).hexdigest())
                                      for k, v in self.files.items()],
             ct_runtime_strata_download_models=True, ct_runtime_strata_readiness_delay=1)
-        self.assertIn("restart requested", self.play())
+        # The first play also clones the local tag and bootstraps pip in a fresh venv.
+        self.assertIn("restart requested", self.play(timeout=180))
         self.assertCountEqual(self.gets, ["/" + k for k in self.files])
         self.assertEqual(self.posts[0][1]["reasoning_effort"], "off")
         config = self.root / "strata-qwen4.service.json"
