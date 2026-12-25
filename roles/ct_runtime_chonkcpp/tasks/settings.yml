@@ -70,6 +70,17 @@
       - not ct_runtime_chonkcpp_download_models or ct_runtime_chonkcpp_mirror_url | length > 0
     fail_msg: Use YAML booleans for download_models and verify_model_hash. Enabled model downloads require a mirror URL.
 
+- name: Require one consistent chonk.cpp model mount
+  ansible.builtin.assert:
+    that:
+      - >-
+        (ct_model_nfs | ktooi.pve_inference.model_nfs_config) ==
+        dict(src=ct_runtime_chonkcpp_nfs_src, path=ct_runtime_chonkcpp_model_mount,
+             read_only=ct_runtime_chonkcpp_nfs_read_only, version=ct_runtime_chonkcpp_nfs_version,
+             mount_in_ct=ct_runtime_chonkcpp_nfs_mount_in_ct)
+    fail_msg: Remove conflicting chonk.cpp mount overrides when using ct_model_nfs.
+  when: ct_model_nfs is defined
+
 - name: Validate NFS settings before changing the CT
   ansible.builtin.assert:
     that:

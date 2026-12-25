@@ -1,0 +1,8 @@
+---
+# Pass the same file to model_storage.yml and the runtime playbook.
+ct_model_nfs:
+  src: nas.example.invalid:/exports/models
+  path: /mnt/models
+  mount_in_ct: false
+  read_only: true
+  version: "4.1"
