@@ -1,0 +1,36 @@
+---
+# Runtime callers supply one guest declaration. Only direct mounts may edit fstab.
+- name: Prepare the declared NFS model mount
+  vars:
+    model_nfs_src: "{{ (ct_model_nfs | ktooi.pve_inference.model_nfs_config).src }}"
+    model_nfs_path: "{{ (ct_model_nfs | ktooi.pve_inference.model_nfs_config).path }}"
+    model_nfs_read_only: "{{ (ct_model_nfs | ktooi.pve_inference.model_nfs_config).read_only }}"
+    model_nfs_version: "{{ (ct_model_nfs | ktooi.pve_inference.model_nfs_config).version }}"
+  block:
+    - name: Reject conflicting low-level NFS overrides
+      ansible.builtin.assert:
+        that:
+          - >-
+            (ct_model_nfs | ktooi.pve_inference.model_nfs_config) ==
+            dict(src=model_nfs_src, path=model_nfs_path, read_only=model_nfs_read_only,
+                 version=model_nfs_version, mount_in_ct=ct_model_nfs.mount_in_ct | default(false))
+        fail_msg: Configure the runtime mount with ct_model_nfs only.
+
+    - name: Require a Debian-family client for managed direct mounts
+      ansible.builtin.assert:
+        that: ansible_facts['os_family'] == 'Debian'
+        fail_msg: Use a PVE bind or an externally provisioned NFS mount on this guest.
+      when: ct_model_nfs.mount_in_ct | default(false)
+
+    - name: Mount the share directly on an authorized guest
+      ansible.builtin.include_tasks: main.yml
+      when: ct_model_nfs.mount_in_ct | default(false)
+
+    - name: Verify the existing PVE bind in the guest without mounting anything
+      ansible.builtin.command:
+        argv: [python3, -I, "-", "{{ model_nfs_path }}", "{{ model_nfs_src }}", "{{ 'ro' if model_nfs_read_only else 'rw' }}", after, "{{ model_nfs_version }}"]
+        stdin: "{{ lookup('ansible.builtin.file', 'check_mount.py') }}"
+      changed_when: false
+      when:
+        - not (ct_model_nfs.mount_in_ct | default(false))
+        - not ansible_check_mode

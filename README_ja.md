@@ -58,6 +58,11 @@ flowchart TD
     Q --> H2[role: ct_model_artifacts]
     Q --> R[(Muse Inference systemd service)]
 
+    S[playbooks/runtime_strata.yml] --> T[role: ct_runtime_strata]
+    T --> G
+    T --> H2
+    T --> U[(Strata systemd service)]
+
     I[playbooks/validate.yml] --> J[role: ct_validate]
 
     C --> K[(PVE host GPU ready)]
@@ -67,7 +72,8 @@ flowchart TD
     H --> N[(vLLM systemd service)]
     J --> O[(Validation result)]
     ChonkPlay[playbooks/runtime_chonkcpp.yml] --> Chonk[role: ct_runtime_chonkcpp]
-    ChonkStorage[playbooks/chonkcpp_storage.yml] --> ModelNFS[role: model_nfs]
+    ModelStorage[playbooks/model_storage.yml] --> E
+    E --> ModelNFS[role: model_nfs]
     Chonk --> ModelNFS
     Chonk --> G
     Chonk --> H2
@@ -495,6 +501,7 @@ Role 詳細:
 - [`roles/ct_runtime_launcher_common/README.md`](roles/ct_runtime_launcher_common/README.md)
 - [`roles/ct_runtime_vllm/README.md`](roles/ct_runtime_vllm/README.md)
 - [`roles/ct_runtime_muse_inference/README.md`](roles/ct_runtime_muse_inference/README.md)
+- [`roles/ct_runtime_strata/README.md`](roles/ct_runtime_strata/README.md)
 - [`roles/ct_runtime_sdcpp/README.md`](roles/ct_runtime_sdcpp/README.md)
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
 - [`roles/ct_runtime_tgi/README.md`](roles/ct_runtime_tgi/README.md)
@@ -512,11 +519,13 @@ Role 詳細:
 - `playbooks/ct_create.yml`
 - `playbooks/runtime_vllm.yml`
 - `playbooks/runtime_muse_inference.yml`
+- `playbooks/runtime_strata.yml`
 - `playbooks/runtime_sdcpp.yml`
 - `playbooks/runtime_sglang.yml`
 - `playbooks/runtime_tgi.yml`
 - `playbooks/runtime_ollama.yml`
 - `playbooks/runtime_chonkcpp.yml`
+- `playbooks/model_storage.yml`
 - `playbooks/chonkcpp_storage.yml`
 - `playbooks/validate.yml`
 
@@ -535,6 +544,19 @@ vLLM-Omni による画像/動画生成を選択できます。最新版の更新
 
 STT 用と画像生成用の CT で同じホスト GPU を共有する構成は、
 [共有 GPU のデプロイ例](examples/shared-nvidia/README.md)を参照してください。
+
+## Strata
+
+[Strata Role](roles/ct_runtime_strata/README.md) で CUDA 対応 CT にテキスト生成 API を構築できます。
+512K の設定例からモデルを選び、専用のローカルマウントまたは NFS を指定してください。
+
+- 既定の [NemoChonk Nano](examples/strata/nemochonk-nano-512k.yml) は Mistral 公式の MXFP4 safetensors を GPU 1〜2 枚で配信します。
+- [Qwen4 35B-A3B](examples/strata/qwen4-35b-512k.yml) は Unsloth の UD-Q4_K_XL GGUF を GPU 1〜4 枚で配信します。
+- [Qwen4 派生モデル](examples/strata/qwen4-custom.yml) は `host_vars` で 35B-A3B 互換の単一・分割 GGUF を指定できます。
+
+新規ダウンロード時はマウント先とその物理ストレージに Nano で 64 GiB 以上、既定の Qwen4 で 39 GiB 以上の空きが必要です。
+派生モデルでは指定ファイルの合計サイズに予備領域（既定 5 GiB）を加えて見積もってください。
+GPU 実機での検証は未完了です。
 
 ## Muse Inference
 
@@ -592,6 +614,12 @@ LXC の制限によっては、実行前の mount namespace 作成が `226/NAMES
 [ADR-006](adr/adr-006-sdcpp-runtime.md) は、CUDA build、モデルの生成・編集、GPU ごとの
 メモリ使用量、LLM との同居、再実行・復旧の結果を記録するまで Proposed として扱います。
 ローカルのコード検査と実機試験の結果を区別します。
+
+## 推論ランタイム共通の NFS 設定
+
+[共通の `ct_model_nfs` 設定](examples/model-nfs/README.md) で PVE 経由のバインドと
+CT 内の直接マウントを選べます。モデルのパスは各 Role の変数で指定します。
+ローカルストレージを使う場合は `ct_model_nfs` を省略してください。
 
 ## chonk.cpp
 

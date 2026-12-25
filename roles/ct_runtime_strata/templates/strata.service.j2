@@ -1,0 +1,41 @@
+{% if ct_model_nfs is defined %}
+{{ ct_model_nfs | ktooi.pve_inference.model_nfs_unit }}
+{% endif %}
+[Unit]
+Description=Strata {{ ct_runtime_strata_model_family }} OpenAI server
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ ct_runtime_strata_model_dir }}
+ConditionPathIsMountPoint={{ ct_runtime_strata_model_mount }}
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User={{ ct_runtime_strata_user }}
+Group={{ ct_runtime_strata_group }}
+WorkingDirectory={{ ct_runtime_strata_home }}
+Environment="LD_LIBRARY_PATH={{ ct_runtime_strata_ld_library_path }}"
+{% if ct_runtime_strata_model_family == 'qwen4' %}
+Environment="PYTHONDONTWRITEBYTECODE=1"
+Environment="CUDA_DEVICE_ORDER=PCI_BUS_ID"
+ExecStart={{ ct_runtime_strata_venv }}/bin/python -u {{ ct_runtime_strata_terminal }}/serve/server.py \
+  --engine strata --config {{ ct_runtime_strata_config }} --offline --strict-model \
+  --host {{ ct_runtime_strata_bind_host }} --port {{ ct_runtime_strata_port }}
+{% else %}
+ExecStart={{ ct_runtime_strata_executable }} \
+  --model {{ ct_runtime_strata_model_dir }} --served-model-name {{ ct_runtime_strata_served_model_name }} \
+  --gpus {{ ct_runtime_strata_gpu_ids | length }} --gpu-ids {{ ct_runtime_strata_gpu_ids | join(',') }} \
+  --ctx {{ ct_runtime_strata_context }} --kv {{ ct_runtime_strata_kv }} --elastic 1 --kv-init {{ ct_runtime_strata_kv_init }} \
+  --vram-reserve-gb {{ ct_runtime_strata_vram_reserve_gib }} --expert-profile off \
+  --mtp {{ ct_runtime_strata_mtp | int }} --mtp-depth 2 --mtp-adaptive 1 \
+  --host {{ ct_runtime_strata_bind_host }} --port {{ ct_runtime_strata_port }}
+{% endif %}
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=120
+NoNewPrivileges=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

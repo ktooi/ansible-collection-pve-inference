@@ -2,6 +2,12 @@
 - name: Validate Muse declarations before changing the CT
   ansible.builtin.import_tasks: settings.yml
 
+- name: Prepare shared NFS model storage when configured
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.model_nfs
+    tasks_from: runtime
+  when: ct_model_nfs is defined
+
 - name: Explain Muse check mode
   ansible.builtin.debug:
     msg: Check mode validates settings only. GPU access, wheel installation, weights and API readiness require a deployment.

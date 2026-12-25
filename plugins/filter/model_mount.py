@@ -1,5 +1,6 @@
 """Plan model storage changes without replacing existing PVE settings."""
 
+from collections.abc import Mapping
 from pathlib import PurePosixPath
 import re
 
@@ -52,6 +53,42 @@ def nfs_mount_features(features):
     return ",".join(parts)
 
 
+def model_nfs_config(settings):
+    """Normalize the common guest declaration before either side changes a mount."""
+    if not isinstance(settings, Mapping) or set(settings) - {"src", "path", "mount_in_ct", "read_only", "version"}:
+        raise AnsibleFilterError("ct_model_nfs accepts src, path, mount_in_ct, read_only and version.")
+    config = {"mount_in_ct": False, "read_only": True, "version": "4.1", **settings}
+    path = config.get("path")
+    src = config.get("src")
+    if (not isinstance(path, str) or not re.fullmatch(r"(/[a-zA-Z0-9_.+-]+){2,}", path)
+            or {".", ".."}.intersection(path.split("/"))):
+        raise AnsibleFilterError("Set ct_model_nfs.path to a dedicated absolute guest path such as /mnt/models.")
+    if (not isinstance(src, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*:/(?:[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.+-]+)*)?", src)
+            or {".", ".."}.intersection(src.split("/"))):
+        raise AnsibleFilterError("Set ct_model_nfs.src to server:/export.")
+    if not all(isinstance(config[key], bool) for key in ("mount_in_ct", "read_only")):
+        raise AnsibleFilterError("Use YAML booleans for ct_model_nfs.mount_in_ct and read_only.")
+    if config["version"] not in ("3", "4", "4.0", "4.1", "4.2"):
+        raise AnsibleFilterError("Use a quoted NFS version in ct_model_nfs.version.")
+    return config
+
+
+def model_nfs_unit(settings):
+    """Keep the mount dependency and live export check in each managed unit."""
+    config = model_nfs_config(settings)
+    mode = "ro" if config["read_only"] else "rw"
+    return (
+        f"[Unit]\nRequiresMountsFor={config['path']}\n"
+        f"[Service]\nExecStartPre=/usr/bin/findmnt -rn -M {config['path']} "
+        f"-S {config['src']} -t nfs,nfs4 -O {mode}"
+    )
+
+
 class FilterModule:
     def filters(self):
-        return {"model_bind_required": model_bind_required, "nfs_mount_features": nfs_mount_features}
+        return {
+            "model_bind_required": model_bind_required,
+            "nfs_mount_features": nfs_mount_features,
+            "model_nfs_config": model_nfs_config,
+            "model_nfs_unit": model_nfs_unit,
+        }

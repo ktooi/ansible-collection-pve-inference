@@ -60,6 +60,11 @@ flowchart TD
     Q --> H2[role: ct_model_artifacts]
     Q --> R[(Muse Inference systemd service)]
 
+    S[playbooks/runtime_strata.yml] --> T[role: ct_runtime_strata]
+    T --> G
+    T --> H2
+    T --> U[(Strata systemd service)]
+
     I[playbooks/validate.yml] --> J[role: ct_validate]
 
     C --> K[(PVE host GPU ready)]
@@ -69,7 +74,8 @@ flowchart TD
     H --> N[(vLLM systemd service)]
     J --> O[(Validation result)]
     ChonkPlay[playbooks/runtime_chonkcpp.yml] --> Chonk[role: ct_runtime_chonkcpp]
-    ChonkStorage[playbooks/chonkcpp_storage.yml] --> ModelNFS[role: model_nfs]
+    ModelStorage[playbooks/model_storage.yml] --> E
+    E --> ModelNFS[role: model_nfs]
     Chonk --> ModelNFS
     Chonk --> G
     Chonk --> H2
@@ -533,6 +539,7 @@ Detailed role docs:
 - [`roles/ct_runtime_launcher_common/README.md`](roles/ct_runtime_launcher_common/README.md)
 - [`roles/ct_runtime_vllm/README.md`](roles/ct_runtime_vllm/README.md)
 - [`roles/ct_runtime_muse_inference/README.md`](roles/ct_runtime_muse_inference/README.md)
+- [`roles/ct_runtime_strata/README.md`](roles/ct_runtime_strata/README.md)
 - [`roles/ct_runtime_sdcpp/README.md`](roles/ct_runtime_sdcpp/README.md)
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
 - [`roles/ct_runtime_tgi/README.md`](roles/ct_runtime_tgi/README.md)
@@ -550,11 +557,13 @@ Detailed role docs:
 - `playbooks/ct_create.yml`
 - `playbooks/runtime_vllm.yml`
 - `playbooks/runtime_muse_inference.yml`
+- `playbooks/runtime_strata.yml`
 - `playbooks/runtime_sdcpp.yml`
 - `playbooks/runtime_sglang.yml`
 - `playbooks/runtime_tgi.yml`
 - `playbooks/runtime_ollama.yml`
 - `playbooks/runtime_chonkcpp.yml`
+- `playbooks/model_storage.yml`
 - `playbooks/chonkcpp_storage.yml`
 - `playbooks/validate.yml`
 
@@ -574,6 +583,18 @@ Image/video generation requires Omni and a compatible GPU, Python, and CUDA envi
 
 For separate STT and image CTs sharing the same host GPUs, see
 [the shared-GPU deployment example](examples/shared-nvidia/README.md).
+
+## Strata
+
+The [Strata role](roles/ct_runtime_strata/README.md) serves text chat in a CUDA-ready CT.
+Choose a 512K example and point it at a dedicated local or NFS mount.
+
+- [NemoChonk Nano](examples/strata/nemochonk-nano-512k.yml) uses Mistral MXFP4 safetensors on one or two GPUs. This is the default.
+- [Qwen4 35B-A3B](examples/strata/qwen4-35b-512k.yml) uses Unsloth UD-Q4_K_XL GGUF on one to four GPUs.
+- [Custom Qwen4](examples/strata/qwen4-custom.yml) selects compatible 35B-A3B GGUF files in inventory. Budget for the selected files plus the download reserve.
+
+Allow at least 64 GiB for a new Nano download or 39 GiB for the pinned Qwen4 on the mount
+and backing storage. GPU deployment validation is pending.
 
 ## Muse Inference
 
@@ -617,6 +638,12 @@ before execution. See [recovery steps](docs/sdcpp-deployment.md#recover-from-226
 deployment tests.** [ADR-006](adr/adr-006-sdcpp-runtime.md) remains Proposed until
 CUDA build, model generation/editing, per-GPU memory, LLM co-residency and
 lifecycle results are recorded. This status is distinct from local code checks.
+
+## Shared NFS model storage
+
+Use [one optional `ct_model_nfs` mapping](examples/model-nfs/README.md) for a
+PVE bind or a direct guest mount. Select each model using the runtime's
+existing path variables. Leave the mapping undefined for local deployments.
 
 ## chonk.cpp
 
