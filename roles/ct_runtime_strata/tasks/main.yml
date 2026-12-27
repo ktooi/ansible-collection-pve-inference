@@ -28,7 +28,7 @@
         ct_runtime_common_directories: ["{{ ct_runtime_strata_home }}"]
         ct_runtime_common_create_venv: false
         ct_runtime_common_packages: >-
-          {{ (ct_runtime_strata_packages + ct_runtime_strata_profile.packages +
+          {{ (ct_runtime_strata_packages +
               ([] if ct_runtime_strata_binary else ct_runtime_strata_build_packages)) | unique }}
       block:
         - name: Guard against unrelated common role extra vars
@@ -74,11 +74,11 @@
 
         - name: Build or verify the selected Strata engine
           ansible.builtin.import_tasks: build.yml
-          when: not ct_runtime_strata_binary or ct_runtime_strata_model_family == 'qwen4'
+          when: not ct_runtime_strata_binary or ct_runtime_strata_python_server
 
-        - name: Prepare the Qwen4 Python server and GGUF tools
-          ansible.builtin.import_tasks: qwen4_runtime.yml
-          when: ct_runtime_strata_model_family == 'qwen4'
+        - name: Prepare the Strata Python API server and model tools
+          ansible.builtin.import_tasks: python_runtime.yml
+          when: ct_runtime_strata_python_server
 
         - name: Identify the native server before any model downloads
           when: ct_runtime_strata_model_family == 'nemochonk'
@@ -98,6 +98,7 @@
               - "'safetensors' in ct_runtime_strata_usage"
               - "'--served-model-name' in ct_runtime_strata_usage"
               - "'--kv-init' in ct_runtime_strata_usage"
+              - "not ct_runtime_strata_python_server or '--serve ' in ct_runtime_strata_usage"
             fail_msg: >-
               {{ ct_runtime_strata_executable }} must be the native strata-nemochonk CMake target.
               Check CUDA libraries or unset ct_runtime_strata_binary to build it. Pack-only ncx cannot load this snapshot.

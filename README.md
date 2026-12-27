@@ -589,6 +589,10 @@ For separate STT and image CTs sharing the same host GPUs, see
 The [Strata role](roles/ct_runtime_strata/README.md) serves text chat in a CUDA-ready CT.
 Choose a 512K example and point it at a dedicated local or NFS mount.
 
+Strata checks GPU access at every start, saves engine logs and monitors
+the loaded model. See [recovery settings](roles/ct_runtime_strata/README.md#startup-and-recovery)
+and [optional API authentication](roles/ct_runtime_strata/README.md#optional-api-key).
+
 - [NemoChonk Nano](examples/strata/nemochonk-nano-512k.yml) uses Mistral MXFP4 safetensors on one or two GPUs. This is the default.
 - [Qwen4 35B-A3B](examples/strata/qwen4-35b-512k.yml) uses Unsloth UD-Q4_K_XL GGUF on one to four GPUs.
 - [Custom Qwen4](examples/strata/qwen4-custom.yml) selects compatible 35B-A3B GGUF files in inventory. Budget for the selected files plus the download reserve.

@@ -1,4 +1,7 @@
 ---
+- name: Install startup checks, logging and authentication
+  ansible.builtin.import_tasks: startup.yml
+
 - name: Install the Strata systemd service
   ansible.builtin.template:
     src: strata.service.j2
@@ -11,21 +14,34 @@
 - name: Apply Strata changes before probing the API
   ansible.builtin.meta: flush_handlers
 
+- name: Retire the managed secret after disabling authentication
+  ansible.builtin.file:
+    path: "{{ ct_runtime_strata_service_dir }}/api.env"
+    state: absent
+  when: not ct_runtime_strata_api_key
+  diff: false
+  no_log: true
+
 - name: Enable and start Strata
   ansible.builtin.systemd_service:
     name: "{{ ct_runtime_strata_service_name }}"
     enabled: true
     state: started
 
+- name: Configure ongoing worker health checks
+  ansible.builtin.import_tasks: watchdog.yml
+
 - name: Wait for the Strata HTTP server and a loaded model
   ansible.builtin.uri:
     url: "{{ ct_runtime_strata_api }}/health"
     use_proxy: false
+    use_netrc: false
+    follow_redirects: none
     timeout: 5
   register: ct_runtime_strata_health
   until: >-
     ct_runtime_strata_health.status | default(-1) == 200 and
-    (ct_runtime_strata_model_family != 'qwen4' or ct_runtime_strata_health.json.loaded | default(false) is true)
+    (not ct_runtime_strata_python_server or ct_runtime_strata_health.json.loaded | default(false) is true)
   retries: "{{ ct_runtime_strata_readiness_retries }}"
   delay: "{{ ct_runtime_strata_readiness_delay }}"
 
@@ -35,13 +51,14 @@
       - ct_runtime_strata_health.json.status == 'ok'
       - ct_runtime_strata_health.json.model == ct_runtime_strata_served_model_name
 
-- name: Check the Qwen4 family and context
+- name: Check the Python server family, context and authentication mode
   ansible.builtin.assert:
     that:
       - ct_runtime_strata_health.json.service == 'strata'
-      - ct_runtime_strata_health.json.family == 'qwen4'
+      - ct_runtime_strata_health.json.family == ct_runtime_strata_model_family
+      - ct_runtime_strata_health.json.api_key | default(false) is sameas (ct_runtime_strata_api_key | length > 0)
       - ct_runtime_strata_health.json.max_context == ct_runtime_strata_context
-  when: ct_runtime_strata_model_family == 'qwen4'
+  when: ct_runtime_strata_python_server
 
 - name: Check the Nano context, GPU count and MTP status
   ansible.builtin.assert:
@@ -50,13 +67,26 @@
       - ct_runtime_strata_health.json.max_ctx == ct_runtime_strata_context
       - ct_runtime_strata_health.json.gpus == ct_runtime_strata_gpu_ids | length
       - ct_runtime_strata_health.json.mtp == ct_runtime_strata_mtp
-  when: ct_runtime_strata_model_family == 'nemochonk'
+  when: not ct_runtime_strata_python_server
+
+- name: Confirm anonymous clients cannot access the model list
+  ansible.builtin.uri:
+    url: "{{ ct_runtime_strata_api }}/v1/models"
+    use_proxy: false
+    use_netrc: false
+    follow_redirects: none
+    status_code: 401
+  when: ct_runtime_strata_api_key | length > 0
 
 - name: Verify the OpenAI model ID
   ansible.builtin.uri:
     url: "{{ ct_runtime_strata_api }}/v1/models"
     use_proxy: false
+    use_netrc: false
+    follow_redirects: none
+    headers: "{{ {'Authorization': 'Bearer ' ~ ct_runtime_strata_api_key} if ct_runtime_strata_api_key else {} }}"
     timeout: 10
+  no_log: "{{ ct_runtime_strata_api_key | length > 0 }}"
   register: ct_runtime_strata_models
   failed_when: >-
     ct_runtime_strata_models.status != 200 or
@@ -75,7 +105,11 @@
       max_tokens: 32
       stream: false
     use_proxy: false
+    use_netrc: false
+    follow_redirects: none
+    headers: "{{ {'Authorization': 'Bearer ' ~ ct_runtime_strata_api_key} if ct_runtime_strata_api_key else {} }}"
     timeout: 120
+  no_log: "{{ ct_runtime_strata_api_key | length > 0 }}"
   register: ct_runtime_strata_chat
   failed_when: >-
     ct_runtime_strata_chat.status != 200 or

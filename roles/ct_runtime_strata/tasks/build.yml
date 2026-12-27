@@ -22,8 +22,8 @@
           Mount or install a toolkit containing nvcc and cuBLAS under {{ ct_runtime_strata_cuda_home }},
           or set ct_runtime_strata_binary to a compatible Strata executable.
 
-- name: Check out the release for compilation and for the Qwen4 server
-  when: ct_runtime_strata_model_family == 'qwen4' or not ct_runtime_strata_built.stat.executable | default(false)
+- name: Check out the release for compilation and for the Python server
+  when: ct_runtime_strata_python_server or not ct_runtime_strata_built.stat.executable | default(false)
   block:
     - name: Fetch the Strata release without submodules or model files
       ansible.builtin.git:
@@ -70,12 +70,14 @@
       notify: Restart Strata
 
 - name: Read the engine version of the managed Strata build
+  when: not ct_runtime_strata_binary or ct_runtime_strata_model_family == 'qwen4'
   ansible.builtin.command:
     argv: ["{{ ct_runtime_strata_executable }}", --version]
   changed_when: false
   register: ct_runtime_strata_version
 
 - name: Verify the engine version of the managed Strata build
+  when: not ct_runtime_strata_binary or ct_runtime_strata_model_family == 'qwen4'
   ansible.builtin.assert:
     that: ct_runtime_strata_version.stdout | trim == ct_runtime_strata_profile.target ~ ' ' ~ ct_runtime_strata_engine_version
     fail_msg: >-

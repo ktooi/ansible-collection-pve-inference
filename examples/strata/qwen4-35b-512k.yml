@@ -18,6 +18,8 @@ ct_runtime_strata_context: 524288
 ct_runtime_strata_kv: int8
 ct_runtime_strata_kv_resident: 32768
 ct_runtime_strata_served_model_name: qwen4
+# Optional bearer token from Ansible Vault. Authenticated Nano also needs the Python server.
+# ct_runtime_strata_api_key: "{{ vault_strata_api_key }}"
 ct_runtime_strata_bind_host: 127.0.0.1
 ct_runtime_strata_port: 8311
 ct_runtime_strata_test_generation: true

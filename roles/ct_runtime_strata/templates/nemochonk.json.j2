@@ -1,0 +1,11 @@
+{
+  "arch": "nemochonk",
+  "exe": "{{ ct_runtime_strata_executable }}",
+  "cwd": "{{ ct_runtime_strata_terminal }}",
+  "tokenizer": "{{ ct_runtime_strata_home }}/tokenizer-{{ ct_runtime_strata_revision }}-{{ (ct_runtime_strata_model_dir | hash('sha256'))[:12] }}",
+  "model_name": "{{ ct_runtime_strata_served_model_name }}",
+{% if ct_runtime_strata_engine_log_enabled %}
+  "log": "{{ ct_runtime_strata_log }}",
+{% endif %}
+  "args": {{ ct_runtime_strata_nano_args | to_json }}
+}

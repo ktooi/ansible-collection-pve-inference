@@ -106,7 +106,7 @@ class StrataTests(unittest.TestCase):
         self.engine = self.root / "strata-nemochonk"
         self.engine.write_text("""#!/bin/sh
 case "$1" in
-  --help) echo 'safetensors --kv-init --served-model-name' >&2 ;;
+  --help) echo 'safetensors --kv-init --served-model-name --serve [options]' >&2 ;;
   --model) test "$3" = --info && echo 'format: Safetensors (4 shard(s), 42 tensors)' ;;
   *) exit 2 ;;
 esac
@@ -124,14 +124,36 @@ esac
                                    if not line.strip().startswith(("owner:", "group:"))))
         service = role / "tasks/service.yml"
         steps = yaml.safe_load(service.read_text())
-        template = steps[0]["ansible.builtin.template"]
+        template = next(t["ansible.builtin.template"] for t in steps if "ansible.builtin.template" in t)
         template.update(dest=str(self.unit))
         del template["owner"], template["group"]
         service.write_text(yaml.safe_dump([s for s in steps if "ansible.builtin.systemd_service" not in s]))
+        self.service_dir = self.root / "settings"
+        self.log = self.root / "logs/engine.log"
+        # Render and remove the real helpers and timer in this fixture's tree.
+        for kind in ["startup", "watchdog"]:
+            path = role / f"tasks/{kind}.yml"
+            content = path.read_text().replace("/etc/systemd/system/", str(self.root) + "/")
+            content = content.replace("/run/", str(self.root) + "/")
+            content = content.replace("/etc/logrotate.d/", str(self.root) + "/")
+            def unprivileged(tasks):
+                for step in tasks:
+                    if "ansible.builtin.systemd_service" in step:
+                        continue
+                    if "block" in step:
+                        step["block"] = list(unprivileged(step["block"]))
+                    for module in ("copy", "template", "file"):
+                        args = step.get("ansible.builtin." + module, {})
+                        args.pop("owner", None)
+                        args.pop("group", None)
+                    yield step
+            path.write_text(yaml.safe_dump(list(unprivileged(yaml.safe_load(content)))))
         (role / "handlers/main.yml").write_text(
             "- name: Restart Strata\n  ansible.builtin.debug: {msg: 'restart requested'}\n")
 
         self.files = {f["name"]: f["name"].encode() for f in MANIFEST}
+        self.key = ""
+        self.auth = []
         self.gets = []
         self.posts = []
         self.health = dict(status="ok", arch="nemochonk", model="nemochonk-nano", max_ctx=524288, gpus=2, mtp=False)
@@ -149,16 +171,27 @@ esac
                 self.end_headers()
                 self.wfile.write(payload)
 
+            def authorized(self):
+                auth = self.headers.get("Authorization")
+                fixture.auth.append((self.path, auth))
+                if fixture.key and auth != "Bearer " + fixture.key:
+                    self.send_error(401)
+                    return False
+                return True
+
             def do_GET(self):
                 if self.path == "/health":
                     self.respond(fixture.health)
                 elif self.path == "/v1/models":
-                    self.respond({"data": [{"id": fixture.health["model"]}]})
+                    if self.authorized():
+                        self.respond({"data": [{"id": fixture.health["model"]}]})
                 else:
                     fixture.gets.append(self.path)
                     self.respond(fixture.files[self.path.lstrip("/")])
 
             def do_POST(self):
+                if not self.authorized():
+                    return
                 fixture.posts.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
                 self.respond({"choices": [{"message": {"content": "OK"}}]})
 
@@ -174,12 +207,13 @@ esac
             ct_runtime_strata_files=[dict(name=k, size=len(v), sha256=hashlib.sha256(v).hexdigest())
                                      for k, v in self.files.items()],
             ct_runtime_strata_binary=str(self.engine), ct_runtime_strata_port=port,
+            ct_runtime_strata_service_dir=str(self.service_dir), ct_runtime_strata_log=str(self.log),
             ct_runtime_strata_home=str(self.root), ct_runtime_strata_model_mount=str(self.mount),
             ct_runtime_strata_model_dir=str(self.model), ct_runtime_strata_storage_reserve_gib=0,
             ct_runtime_strata_mirror_url=f"http://127.0.0.1:{port}/", ct_runtime_strata_readiness_retries=1,
         )
 
-    def play(self, success=True, *, timeout=90):
+    def play(self, success=True, *, timeout=180):
         playbook = self.root / "play.yml"
         playbook.write_text("- hosts: localhost\n  gather_facts: false\n  roles: [ktooi.pve_inference.ct_runtime_strata]\n")
         result = subprocess.run(
@@ -203,6 +237,13 @@ esac
         self.assertEqual(self.posts[0][1]["model"], "nemochonk-nano")
         unit = self.unit.read_text()
         self.assertIn("--gpus 2 --gpu-ids 0,1", unit)
+        self.assertIn("check_cuda.py --wait 120 5 0 1", unit)
+        self.assertIn(f"StandardError=append:{self.log}", unit)
+        self.assertEqual(self.log.stat().st_mode & 0o777, 0o640)
+        self.log.write_text("diagnostic")
+        self.assertIn("StartLimitBurst=3", unit)
+        self.assertIn("RestartSec=15", unit)
+        self.assertIn("nemochonk nemochonk-nano native", (self.root / "strata-nemochonk-watchdog.service").read_text())
         self.assertIn("--ctx 524288 --kv q8_0 --elastic 1 --kv-init 524288", unit)
         self.assertIn("ConditionPathIsMountPoint=" + str(self.mount), unit)
         self.gets.clear()
@@ -210,6 +251,7 @@ esac
         output = self.play()
         self.assertIn("changed=0", output)
         self.assertNotIn("restart requested", output)
+        self.assertEqual(self.log.read_text(), "diagnostic")
         self.assertFalse(self.gets)
 
     def test_read_only_nfs_snapshot(self):
@@ -244,8 +286,8 @@ esac
         self.assertFalse(self.gets)
         self.assertFalse(self.unit.exists())
 
-    def setup_qwen4(self):
-        # Use the real role against an offline Git fixture, two tiny shards and an HTTP server.
+    def setup_python_server(self):
+        # Local Git fixture for the Python server and Qwen4 tools.
         upstream = self.root / "upstream"
         terminal = upstream / "terminal"
         for folder in ("strata_control", "serve", "tools"):
@@ -288,6 +330,10 @@ for f in ('native_experts.txt', 'index.txt', 'dense.bin', 'tokenizer/merges.txt'
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=upstream, text=True).strip()
         build = self.role / "tasks/build.yml"
         build.write_text(build.read_text().replace("https://github.com/Niko1221/Strata.git", upstream.as_uri()))
+        self.values.update(ct_runtime_strata_tag="test", ct_runtime_strata_revision=revision)
+
+    def setup_qwen4(self):
+        self.setup_python_server()
         (self.role / "files/check_cuda.py").write_text(
             "import os, sys\nassert sys.argv[1:] == ['0','1','2','3']\nassert os.getenv('CUDA_DEVICE_ORDER') == 'PCI_BUS_ID'\n")
         self.engine.write_text(f"""#!/bin/sh
@@ -303,7 +349,6 @@ esac
         port = self.values["ct_runtime_strata_port"]
         self.values.update(yaml.safe_load((ROOT / "examples/strata/qwen4-35b-512k.yml").read_text()))
         self.values.update(
-            ct_runtime_strata_tag="test", ct_runtime_strata_revision=revision,
             ct_runtime_strata_port=port, ct_runtime_strata_model_dir=str(self.model),
             ct_runtime_strata_files=[dict(name=k, size=len(v), sha256=hashlib.sha256(v).hexdigest())
                                      for k, v in self.files.items()],
@@ -312,13 +357,22 @@ esac
     @unittest.skipUnless(shutil.which("git"), "requires Git")
     def test_qwen4_gguf(self):
         self.setup_qwen4()
+        self.key = "example-test-token"
+        self.values["ct_runtime_strata_api_key"] = self.key
+        self.health["api_key"] = True
         # The first play also clones the local tag and bootstraps pip in a fresh venv.
         self.assertIn("restart requested", self.play(timeout=180))
         self.assertCountEqual(self.gets, ["/" + k for k in self.files])
         self.assertEqual(self.posts[0][1]["reasoning_effort"], "off")
         config = self.root / "strata-qwen4.service.json"
         params = json.loads(config.read_text())
+        self.assertNotIn(self.key, config.read_text() + self.unit.read_text())
+        self.assertIn(("/v1/models", None), self.auth)
+        self.assertIn(("/v1/models", "Bearer " + self.key), self.auth)
+        self.assertIn(("/v1/chat/completions", "Bearer " + self.key), self.auth)
         self.assertEqual(params["gpu"], [0, 1, 2, 3])
+        self.assertEqual(params["log"], str(self.log))
+        self.assertIn("check_cuda.py --wait 120 5 0 1 2 3", self.unit.read_text())
         self.assertEqual(params["arch"], "qwen4exp_q4_lite")
         self.assertEqual(params["layer_split"], "auto")
         args = dict(zip(params["args"][::2], params["args"][1::2]))
@@ -382,6 +436,58 @@ esac
         self.assertNotEqual(first["tokenizer"], second["tokenizer"])
         args = dict(zip(second["args"][::2], second["args"][1::2]))
         self.assertEqual(args["--ple-gguf"], str(self.model / "other-00002-of-00002.gguf"))
+
+    @unittest.skipUnless(shutil.which("git"), "requires Git")
+    def test_authenticated_nano_and_cleanup(self):
+        self.setup_python_server()
+        native = self.health
+        self.health = dict(status="ok", service="strata", family="nemochonk", model=native["model"],
+                           loaded=True, max_context=524288, api_key=True)
+        self.key = "test-only-token=="
+        self.values.update(ct_runtime_strata_api_key=self.key, ct_runtime_strata_gpu_wait_timeout=0,
+                           ct_runtime_strata_restart="always", ct_runtime_strata_start_limit_burst=5)
+        output = self.play()
+        unit = self.unit.read_text()
+        config = (self.root / "strata-nemochonk.service.json").read_text()
+        self.assertNotIn(self.key, output + unit + config)
+        self.assertIn("serve/server.py", unit)
+        self.assertIn("Restart=always", unit)
+        self.assertIn("StartLimitBurst=5", unit)
+        self.assertIn("--wait 0 5 0 1", unit)
+        secret = self.service_dir / "api.env"
+        self.assertIn(f"EnvironmentFile={secret}", unit)
+        self.assertEqual(secret.read_text(), f"STRATA_API_KEY={self.key}\n")
+        self.assertEqual(secret.stat().st_mode & 0o777, 0o600)
+        args = json.loads(config)["args"]
+        self.assertEqual(args[args.index("--gpu-ids") + 1], "0,1")
+        self.assertIn(("/v1/models", None), self.auth)
+        self.assertIn(("/v1/chat/completions", "Bearer " + self.key), self.auth)
+        timer = self.root / "strata-nemochonk-watchdog.timer"
+        rotation = self.root / "strata-engine-strata-nemochonk"
+        self.assertIn("OnUnitInactiveSec=30s", timer.read_text())
+        self.assertIn("copytruncate", rotation.read_text())
+
+        self.health, self.key = native, ""
+        self.values.update(ct_runtime_strata_api_key="", ct_runtime_strata_watchdog_enabled=False,
+                           ct_runtime_strata_engine_log_enabled=False)
+        self.assertIn("restart requested", self.play())
+        for file in (secret, timer, timer.with_suffix(".service"), self.service_dir / "watchdog.py", rotation):
+            self.assertFalse(file.exists(), file)
+        unit = self.unit.read_text()
+        self.assertNotIn("StandardError=append:", unit)
+        self.assertNotIn("EnvironmentFile=", unit)
+        self.assertIn("--served-model-name", unit)
+        self.assertIn("changed=0", self.play())
+
+    def test_invalid_policy_fails_before_download(self):
+        for key in ("none", "token\nHANDOFF=x"):
+            self.values["ct_runtime_strata_api_key"] = key
+            output = self.play(False)
+            self.assertIn("Require a single", output)
+            self.assertNotIn("HANDOFF", output)
+        self.values.update(ct_runtime_strata_api_key="", ct_runtime_strata_watchdog_failure_threshold=0)
+        self.assertIn("Validate Strata startup", self.play(False))
+        self.assertFalse(self.gets)
 
     def test_elastic_kv_growth(self):
         for initial in [255, 524289, "4096"]:

@@ -41,3 +41,21 @@ ct_runtime_strata_mtp: false
 ct_runtime_strata_readiness_retries: 120
 ct_runtime_strata_readiness_delay: 5
 ct_runtime_strata_test_generation: false
+
+# systemd checks the selected GPUs on every start, including CT boot.
+ct_runtime_strata_gpu_wait_timeout: 120
+ct_runtime_strata_gpu_wait_interval: 5
+ct_runtime_strata_restart: on-failure
+ct_runtime_strata_restart_sec: 15
+ct_runtime_strata_start_limit_interval_sec: 600
+ct_runtime_strata_start_limit_burst: 3
+ct_runtime_strata_engine_log_enabled: true
+
+# A single bearer token, preferably supplied through Ansible Vault.
+ct_runtime_strata_api_key: ""
+
+ct_runtime_strata_watchdog_enabled: true
+ct_runtime_strata_watchdog_interval: 30
+ct_runtime_strata_watchdog_timeout: 5
+ct_runtime_strata_watchdog_failure_threshold: 3
+ct_runtime_strata_watchdog_startup_grace_period: 600

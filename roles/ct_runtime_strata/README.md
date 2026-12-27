@@ -20,10 +20,10 @@ leaves the old unit running. Stop competing services first when sharing GPUs.
 - For a source build, provide a compatible CUDA development toolkit with
   nvcc and cuBLAS, plus outbound GitHub and apt access. The role installs
   CMake (3.24 or later required), Ninja and a C++ compiler. It builds the selected target from
-  [Strata v0.2.42](https://github.com/Niko1221/Strata/tree/64056e7d70b1a39ab2a69bb5bb33896e881a7bfd/engine)
-  and checks for engine version `0.1.94` before any model transfer.
+  [Strata v0.2.44](https://github.com/Niko1221/Strata/tree/464a7bde8c67caf98a65a971fa8bc9856720941c/engine)
+  and checks for engine version `0.1.96` before any model transfer.
   For Nano use only the native `strata-nemochonk` CMake target.
-  The [packaging script](https://github.com/Niko1221/Strata/blob/v0.2.42/tools/packaging/nemochonk/build.py#L185-L188)
+  The [packaging script](https://github.com/Niko1221/Strata/blob/v0.2.44/tools/packaging/nemochonk/build.py#L185-L188)
   can distribute the pack-only `ncx` engine under the same executable name.
   Check for `--kv-init`, `--served-model-name` and safetensors in `--help`
   before using a prebuilt executable. The role leaves a supplied binary in place.
@@ -43,7 +43,7 @@ leaves the old unit running. Stop competing services first when sharing GPUs.
 
 On the mirror host, set `webroot` to the exported repository root. This
 downloads the two GGUF shards (36,239,364,384 bytes). The role uses the
-[upstream file sizes and SHA-256 pins](https://github.com/Niko1221/Strata/blob/v0.2.42/terminal/strata_control/qwen4_family.py).
+[upstream file sizes and SHA-256 pins](https://github.com/Niko1221/Strata/blob/v0.2.44/terminal/strata_control/qwen4_family.py).
 This is a third-party quantization. A matching hash identifies the release
 bytes and does not assess the model's behavior. NVIDIA and RadixArk NVFP4
 safetensors and `.strata` packs are unsupported here.
@@ -74,7 +74,7 @@ The role compiles `strata` with CUDA and `STRATA_GEOMETRY=q4_lite`. A supplied
 engine must report the pinned version and geometry. Both modes require GitHub
 access for the initial source checkout and a Python package index for the
 release's pinned `terminal/requirements.txt` in a dedicated venv. The
-[upstream direct preparation tool](https://github.com/Niko1221/Strata/blob/v0.2.42/terminal/tools/qwen4_direct.py)
+[upstream direct preparation tool](https://github.com/Niko1221/Strata/blob/v0.2.44/terminal/tools/qwen4_direct.py)
 creates tokenizer data and maps in the service home. The weights remain on
 the mount. Keep them available and immutable during inference. Changes to file paths, sizes,
 timestamps or inode numbers select a new local cache. Older cache directories are retained.
@@ -221,6 +221,78 @@ With `ct_runtime_strata_binary` set, select the new native executable yourself.
 Use a new path for the update so the unit changes and systemd restarts the
 service. For Nano the role checks CLI capabilities and leaves version selection to you.
 
+## Startup and recovery
+
+The role checks the requested CUDA devices before a build or download. On
+**every service start**, systemd also runs the same driver and virtual
+memory checks as the Strata user, after any configured NFS check. Each
+attempt uses a new process so a failed CUDA initialization can be retried.
+The default wait is 120 seconds with probes 5 seconds apart. Set
+`ct_runtime_strata_gpu_wait_timeout: 0` for one immediate probe. The
+service keeps the requested GPU list even when only a subset is visible.
+
+Systemd restarts a failed process after 15 seconds and allows three starts
+in 600 seconds, including the first start. After hitting the limit it stays
+failed. Check the host driver and device count, then check CT passthrough,
+permissions and the model mount. An empty file at a GPU device path can
+indicate a missed bind mount at CT boot. Fix the underlying issue before
+resetting the limit. The role never changes host PCI settings or restarts a CT.
+
+For Qwen4, inspect the following on the guest. Use `strata-nemochonk` for
+Nano, or the configured service name without `.service`.
+
+```bash
+unit=strata-qwen4
+systemctl show "$unit.service" -p ActiveState -p Result -p NRestarts
+journalctl -b -u "$unit.service" -u "$unit-watchdog.service" -n 80 --no-pager
+tail -n 80 "/var/log/strata/$unit/engine.log"
+# Only after fixing the fault, if the unit hit its start limit
+systemctl reset-failed "$unit.service" && systemctl start "$unit.service"
+```
+
+The engine log captures stderr including failures before the Python API is
+ready. The role installs a logrotate policy that checks for 32 MiB on each
+rotation run and retains three compressed copies. Protect logs as potentially
+sensitive. Disabling file logging leaves previous files on disk.
+
+The `<unit>-watchdog.timer` checks local `/health` every 30 seconds after
+a 600-second startup grace period. It checks the model and family and
+requires `loaded: true` for the Python server even with HTTP 200. After
+three consecutive failures in the same activation it requests a restart
+only if the unit is still running. It respects manual stops and start
+limits. A native Nano server can be busy generating a reply and unable to
+answer health checks. Its response timeouts alone do not trigger restarts,
+so a hung native server can require manual recovery. The Python server
+counts timeouts. Set `ct_runtime_strata_watchdog_enabled: false` to remove
+the timer, including when intentionally unloading the model. To disable
+both recovery paths, also set `ct_runtime_strata_restart: "no"`.
+
+## Optional API key
+
+Authentication defaults to off on loopback. To require a single bearer
+token on the OpenAI API, store a random token in Ansible Vault and reference
+it in inventory. Keep the value out of command lines.
+
+```yaml
+ct_runtime_strata_api_key: "{{ vault_strata_api_key }}"
+```
+
+Use a nonempty bearer token without spaces, commas or newlines. Strata
+reserves `none` for disabling authentication. The role rejects this value
+and writes the token to `/etc/strata/<unit>/api.env` as root with mode
+0600. Systemd passes it to the server environment. Restrict access to the
+service account. Reapply to rotate the token, or set the variable to `""`
+to disable authentication and remove the managed secret. Both changes
+restart the service.
+
+Authenticated Nano runs the native engine using its `--serve` protocol
+behind Strata's Python server. This requires the same Git and Python package
+access as Qwen4, even with an external executable. The tokenizer cache stays
+in the service home. The role verifies that anonymous `/v1/models` gets
+401 and uses the token for the model list and optional chat test. The
+`/health` endpoint remains public. For remote access, restrict the listener
+and use TLS at a reverse proxy or an SSH tunnel. The role serves plain HTTP.
+
 ## Variables
 
 All keys below have the prefix `ct_runtime_strata_`. See [defaults](defaults/main.yml).
@@ -242,7 +314,7 @@ All keys below have the prefix `ct_runtime_strata_`. See [defaults](defaults/mai
 | `mirror_url`, `download_timeout` | empty, 600 | Optional HTTP(S) directory without credentials or query string, socket timeout in seconds. |
 | `storage_reserve_gib` | 5 | Extra free space required when downloading. |
 | `served_model_name` | `nemochonk-nano` or `qwen4` | Model ID for OpenAI clients. |
-| `bind_host`, `port` | `127.0.0.1`, 8310 or 8311 | IPv4 listener. This server has no authentication. Prefer an SSH tunnel or an authenticated reverse proxy for remote clients. |
+| `bind_host`, `port` | `127.0.0.1`, 8310 or 8311 | IPv4 listener. See [optional API key](#optional-api-key). |
 | `gpu_ids` | `[0, 1]` | Distinct indices, up to two for Nano or four for Qwen4. |
 | `vram_reserve_gib` | 1.5 | Per-GPU headroom for expert cache sizing. This does not cap total GPU memory. |
 | `context`, `kv` | 524288, profile KV | Combined limit. Nano uses `q8_0` (also `bf16`, `q4_0`), Qwen4 uses `int8` (also `fp16`). |
@@ -251,17 +323,27 @@ All keys below have the prefix `ct_runtime_strata_`. See [defaults](defaults/mai
 | `mtp` | false | Nano only. Use the embedded speculative head at depth 2 when enabled. |
 | `readiness_retries`, `readiness_delay` | 120, 5 | Health retries and seconds between retries. |
 | `test_generation` | false | Send one short completion after the API checks. Enabled in the example. |
+| `api_key` | empty | Optional single bearer token for both profiles. |
+| `gpu_wait_timeout`, `gpu_wait_interval` | 120, 5 | Startup GPU wait budget and retry interval in seconds. |
+| `restart`, `restart_sec` | `on-failure`, 15 | Systemd restart policy (`on-failure`, `always`, `"no"`) and delay in seconds. |
+| `start_limit_interval_sec`, `start_limit_burst` | 600, 3 | Start limit window and allowed starts. Zero seconds disables rate limiting. |
+| `engine_log_enabled` | true | Save and rotate engine stderr. |
+| `watchdog_enabled` | true | Install and enable the per-service timer. |
+| `watchdog_interval`, `watchdog_timeout` | 30, 5 | Seconds between probes and per-probe deadline. |
+| `watchdog_failure_threshold`, `watchdog_startup_grace_period` | 3, 600 | Consecutive failures before restart and seconds to skip after activation. |
 
 ## Nano acceptance
 
 By default the service maps the full context at startup. Strata
 [fixed a VRAM reserve issue in v0.2.39](https://github.com/Niko1221/Strata/issues/10711#issuecomment-7974422537)
 that affected fresh 522K requests during elastic growth. To start with a smaller
-KV cache on v0.2.42, set `ct_runtime_strata_kv_init: 4096`. The service keeps
+KV cache on v0.2.44, set `ct_runtime_strata_kv_init: 4096`. The service keeps
 `--elastic 1` and the same `--ctx` limit. The engine can use the available
 VRAM for experts. Test retrieval on a fresh long request before relying on it.
 
-On the CT, check the active context, GPU count and served ID.
+For standalone Nano, check the active context, GPU count and served ID on the CT.
+Authenticated Nano reports `family: nemochonk`, `loaded: true` and `max_context`
+through the Python server. The model list examples assume authentication is off.
 
 ```bash
 curl -fsS http://127.0.0.1:8310/health

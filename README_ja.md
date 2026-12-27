@@ -550,6 +550,10 @@ STT 用と画像生成用の CT で同じホスト GPU を共有する構成は�
 [Strata Role](roles/ct_runtime_strata/README.md) で CUDA 対応 CT にテキスト生成 API を構築できます。
 512K の設定例からモデルを選び、専用のローカルマウントまたは NFS を指定してください。
 
+サービス起動時に GPU を確認し、エンジンのログを保存します。起動後はモデルの状態を監視します。
+[再起動条件](roles/ct_runtime_strata/README.md#startup-and-recovery)と
+[API キー認証](roles/ct_runtime_strata/README.md#optional-api-key)は Vars で設定できます。
+
 - 既定の [NemoChonk Nano](examples/strata/nemochonk-nano-512k.yml) は Mistral 公式の MXFP4 safetensors を GPU 1〜2 枚で配信します。
 - [Qwen4 35B-A3B](examples/strata/qwen4-35b-512k.yml) は Unsloth の UD-Q4_K_XL GGUF を GPU 1〜4 枚で配信します。
 - [Qwen4 派生モデル](examples/strata/qwen4-custom.yml) は `host_vars` で 35B-A3B 互換の単一・分割 GGUF を指定できます。

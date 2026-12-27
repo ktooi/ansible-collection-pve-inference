@@ -70,3 +70,13 @@
   environment:
     PYTHONDONTWRITEBYTECODE: "1"
   when: ct_runtime_strata_model_family == 'qwen4'
+
+- name: Configure the authenticated Nano server with a local tokenizer cache
+  ansible.builtin.template:
+    src: nemochonk.json.j2
+    dest: "{{ ct_runtime_strata_config }}"
+    mode: '0600'
+  become: true
+  become_user: "{{ ct_runtime_strata_user }}"
+  when: ct_runtime_strata_model_family == 'nemochonk' and ct_runtime_strata_python_server
+  notify: Restart Strata
