@@ -1,0 +1,54 @@
+---
+- name: Prepare NVIDIA modules for the running kernel and the selected boot image
+  when: not ansible_check_mode
+  block:
+    - name: Build missing DKMS modules before any host reboot
+      ansible.builtin.command:
+        argv: [dkms, autoinstall, -k, "{{ item }}"]
+      loop: "{{ host_nvidia_gpu_kernels }}"
+      environment:
+        LC_ALL: C
+      register: host_nvidia_dkms_autoinstall
+      changed_when: "'Installing' in host_nvidia_dkms_autoinstall.stdout"
+
+    - name: Refresh the module index for each prepared kernel
+      ansible.builtin.command:
+        argv: [depmod, -a, "{{ item }}"]
+      loop: "{{ host_nvidia_gpu_kernels }}"
+      changed_when: false
+
+- name: Check on-disk NVIDIA core and UVM modules before any host reboot
+  ansible.builtin.command:
+    argv: "{{ ['python3', '-I', '-'] + host_nvidia_gpu_kernels }}"
+    stdin: "{{ lookup('ansible.builtin.file', 'check_kernels.py') }}"
+  register: host_nvidia_gpu_module_check
+  changed_when: false
+  check_mode: false
+
+- name: Report the verified NVIDIA driver for each kernel
+  ansible.builtin.debug:
+    msg: "{{ host_nvidia_gpu_module_check.stdout | from_json }}"
+
+- name: Read installed header tracking package status
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, '-f=${Status}', "{{ item }}"]
+    expand_argument_vars: false
+  environment:
+    LC_ALL: C
+  register: host_nvidia_gpu_header_status
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  loop: "{{ host_nvidia_gpu_series_headers }}"
+
+- name: Verify header tracking is installed and enabled for future updates
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+      - item.stdout == 'install ok installed'
+    fail_msg: >-
+      {{ item.item }} is missing, held or unconfigured ({{ item.stdout or item.stderr }}).
+      Check the series package and apt-mark showhold before relying on header updates.
+  loop: "{{ host_nvidia_gpu_header_status.results }}"
+  loop_control:
+    label: "{{ item.item }}"

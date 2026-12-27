@@ -1,0 +1,20 @@
+---
+- name: Refresh the running release after a managed reboot
+  ansible.builtin.setup:
+    gather_subset: ['!all', 'min']
+    filter: ansible_kernel
+  when: host_nvidia_gpu_refresh_kernel
+
+- name: Require the active kernel to have passed verification
+  ansible.builtin.assert:
+    that: ansible_facts['kernel'] in host_nvidia_gpu_kernels
+    fail_msg: >-
+      Booted an unexpected kernel {{ ansible_facts['kernel'] }}.
+      Check the bootloader selection and prepare this kernel before proceeding.
+
+- name: Select the NVIDIA module names for the running kernel
+  ansible.builtin.set_fact:
+    host_nvidia_gpu_modules_to_load: "{{ host_nvidia_gpu_modules_current if current else host_nvidia_gpu_modules_standard }}"
+    host_nvidia_gpu_modules_fallback: "{{ host_nvidia_gpu_modules_standard if current else host_nvidia_gpu_modules_current }}"
+  vars:
+    current: "{{ (host_nvidia_gpu_module_check.stdout | from_json)[ansible_facts['kernel']].module == 'nvidia-current' }}"

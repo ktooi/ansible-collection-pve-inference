@@ -376,7 +376,7 @@ ct_runtime_vllm_hf_token: "{{ vault_hf_token }}"
 各 Role は収集値を `ansible_facts[...]` から参照し、`INJECT_FACTS_AS_VARS` が無効でも動作します。ansible-core 2.21 で非推奨となり、2.24 で廃止予定の自動展開された変数への依存を解消しています。
 
 これまで暗黙だった前提条件について、Role 内で明示チェックするようにしました。例えば:
-- PVE ホスト側: `host_nvidia_gpu` で Debian 系 / `*-pve` カーネル / `pve-headers-{{ ansible_kernel }}` / `/dev/nvidia*` を確認
+- `host_nvidia_gpu` は Debian 系 OS、PVE カーネル、稼働中と次回起動候補のヘッダー、NVIDIA デバイスを確認します。
 - PVE ホスト側: `proxmox-ve` が削除される apt プランを検知した場合は中断
 - PVE ホスト側: DKMS 自動ビルド後、`nvidia-*` / `nvidia-current-*` のどちらのモジュール名か判定してロード
 - CT 側: `tasks/variables.yml` でディストリビューションとバージョンのサポート可否を先に検証
@@ -515,6 +515,7 @@ Role 詳細:
 ## Playbook 一覧
 
 - `playbooks/host_nvidia_gpu.yml`
+- `playbooks/host_nvidia_kernel.yml` — カーネル更新後の再起動前に、既存ホストでヘッダーと NVIDIA モジュールを準備します。`--check` で検査だけを実行できます。[使用手順](roles/host_nvidia_gpu/README.md#preparing-a-kernel-update)
 - `playbooks/host_amd_gpu.yml`
 - `playbooks/ct_create.yml`
 - `playbooks/runtime_vllm.yml`

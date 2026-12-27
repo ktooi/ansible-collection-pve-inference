@@ -410,7 +410,7 @@ Roles read gathered values through `ansible_facts[...]`, including when
 deprecated in ansible-core 2.21 and scheduled for removal in 2.24.
 
 The collection now performs explicit precondition checks where assumptions were previously implicit, for example:
-- Proxmox host side: Debian-family + running `*-pve` kernel + exact `pve-headers-{{ ansible_kernel }}` + NVIDIA device nodes (`/dev/nvidia*`) for `host_nvidia_gpu`
+- `host_nvidia_gpu` checks Debian, the PVE kernel, exact headers for the running and selected kernels, and NVIDIA device nodes.
 - Proxmox host side: apt install simulation guard to prevent plans that remove `proxmox-ve`
 - Proxmox host side: DKMS autoinstall + kernel module variant detection (`nvidia-*` or `nvidia-current-*`) before module load
 - CT side: distribution/version support assertions before runtime tasks via `tasks/variables.yml`
@@ -569,6 +569,7 @@ Detailed role docs:
 ## Playbooks
 
 - `playbooks/host_nvidia_gpu.yml`
+- `playbooks/host_nvidia_kernel.yml` — Prepare NVIDIA headers and modules on an existing host before a kernel reboot. Use `--check` for a read-only check. See the [kernel update guide](roles/host_nvidia_gpu/README.md#preparing-a-kernel-update).
 - `playbooks/host_amd_gpu.yml`
 - `playbooks/ct_create.yml`
 - `playbooks/runtime_vllm.yml`

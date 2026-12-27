@@ -1,0 +1,40 @@
+---
+- name: Select the kernels and headers to prepare
+  ansible.builtin.import_tasks: kernel_plan.yml
+
+- name: Show the header package plan during a read-only check
+  ansible.builtin.debug:
+    var: host_nvidia_gpu_headers
+  when: ansible_check_mode
+
+- name: Install exact headers and track updates within each selected series
+  ansible.builtin.apt:
+    name: "{{ host_nvidia_gpu_headers }}"
+    state: present
+    fail_on_autoremove: true
+    default_release: "{{ host_nvidia_gpu_apt_default_release if (host_nvidia_gpu_apt_default_release | length > 0 and host_nvidia_gpu_apt_default_release_available | default(false)) else omit }}"
+  when: not ansible_check_mode and host_nvidia_gpu_headers | length > 0
+  ignore_errors: "{{ not host_nvidia_gpu_require_exact_headers and not host_nvidia_gpu_track_headers }}"
+
+- name: Check the kernel build links before invoking DKMS
+  ansible.builtin.stat:
+    path: "/lib/modules/{{ item }}/build/Makefile"
+    follow: true
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: host_nvidia_gpu_header_check
+  loop: "{{ host_nvidia_gpu_kernels }}"
+  when: host_nvidia_gpu_require_exact_headers
+
+- name: Require a usable header tree for every selected kernel
+  ansible.builtin.assert:
+    that: item.stat.isreg | default(false)
+    fail_msg: >-
+      Missing /lib/modules/{{ item.item }}/build/Makefile.
+      Check the exact kernel headers before rebooting. Planned packages include
+      {{ host_nvidia_gpu_headers | join(', ') }}.
+  loop: "{{ host_nvidia_gpu_header_check.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: host_nvidia_gpu_require_exact_headers

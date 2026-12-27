@@ -1,0 +1,11 @@
+---
+- name: Prepare NVIDIA kernel updates on existing PVE hosts without rebooting
+  hosts: pve_hosts
+  become: true
+  gather_facts: true
+  gather_subset: ['!all', 'min']
+  tasks:
+    - name: Prepare the running and selected NVIDIA kernels
+      ansible.builtin.import_role:
+        name: ktooi.pve_inference.host_nvidia_gpu
+        tasks_from: kernel_only

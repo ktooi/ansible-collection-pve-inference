@@ -60,15 +60,17 @@ class FactNamespaceTests(unittest.TestCase):
     def test_nvidia_host_checks_and_header_defaults_use_the_facts_namespace(self):
         role = ROOT / 'roles/host_nvidia_gpu'
         defaults = yaml.safe_load((role / 'defaults/main.yml').read_text())
+        defaults.update(yaml.safe_load((role / 'vars/main.yml').read_text()))
         source = yaml.safe_load((role / 'tasks/main.yml').read_text())
         tasks = copy.deepcopy(source[:2])
         tasks.append({'ansible.builtin.assert': {'that': [
-            "host_nvidia_gpu_header_packages == ['pve-headers-7.0.14-28-pve']",
+            "host_nvidia_gpu_header_packages == ['proxmox-headers-6.8.1-9-pve']",
             'ansible_kernel is not defined', 'ansible_os_family is not defined',
         ]}})
         status, output = self.run_plays([{
             'hosts': 'localhost', 'gather_facts': False,
-            'vars': {**defaults, 'ansible_facts': {'os_family': 'Debian', 'kernel': '7.0.14-28-pve'}},
+            'vars': {**defaults, 'ansible_facts': {'os_family': 'Debian', 'distribution_major_version': '13',
+                                                   'kernel': '6.8.1-9-pve'}},
             'tasks': tasks,
         }])
         self.assertEqual(status, 0, output)
