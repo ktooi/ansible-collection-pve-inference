@@ -19,8 +19,8 @@ def check_cpu():
 
 
 def check_limits(files, memory_max):
-    # Match the v2.0.1 CPU MoE launcher's estimate. Its MemAvailable check
-    # at startup can reflect the host rather than the CT's hard limit.
+    # The CPU MoE launcher budgets the selected files plus 1 GiB.
+    # MemAvailable at startup can reflect the host instead of the CT's hard limit.
     if memory_max.is_file():
         limit = memory_max.read_text().strip()
         required = sum(item["size"] for item in files) + GIB

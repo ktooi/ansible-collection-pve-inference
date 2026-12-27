@@ -1,15 +1,15 @@
 # ct_runtime_chonkcpp
 
-Serve text chat with [V3sr/chonk.cpp v2.0.1](https://github.com/V3sr/chonk.cpp/tree/v2.0.1)
+Serve text chat with [V3sr/chonk.cpp v2.4.2](https://github.com/V3sr/chonk.cpp/tree/v2.4.2)
 and a single-file NemoChonk Nano GGUF. The upstream launcher configures a
 patched llama-server, keeps experts in host memory and caches hot experts
 on one selected NVIDIA GPU. The resulting API supports OpenAI clients.
 
-**GPU acceptance pending.** The [upstream Linux measurements](https://github.com/V3sr/chonk.cpp/blob/v2.0.1/docs/LINUX.md)
+**GPU acceptance pending.** The [upstream Linux measurements](https://github.com/V3sr/chonk.cpp/blob/v2.4.2/docs/LINUX.md)
 report 101.90–102.99 decode tokens/s with MTP-2, 16K context and an RTX 3090.
 This collection's 512K profile starts with MTP off. See [ADR-009](../../adr/adr-009-chonkcpp.md)
 for the deployment assumptions and acceptance criteria.
-The [upstream speed tables](https://github.com/V3sr/chonk.cpp/blob/v2.0.1/docs/BENCHMARKS.md)
+The [upstream speed tables](https://github.com/V3sr/chonk.cpp/blob/v2.4.2/docs/BENCHMARKS.md)
 use short prompts and often speculative decoding. They do not predict 512K latency.
 
 ## Prerequisites
@@ -17,7 +17,7 @@ use short prompts and often speculative decoding. They do not predict 512K laten
 - Use a Debian 13 or Ubuntu 24.04 x86-64 CT with systemd and AVX2, FMA, F16C
   and BMI2. The release uses glibc 2.38 symbols.
 - Make a CUDA 12.8 compatible driver, `libcuda.so.1` and GPU devices
-  available to the service account. The [Linux CUDA release](https://github.com/V3sr/chonk.cpp/releases/tag/v2.0.1)
+  available to the service account. The [Linux CUDA release](https://github.com/V3sr/chonk.cpp/releases/tag/v2.4.2)
   includes the CUDA runtime, cuBLAS and SM86 code. Allow about 3 GiB under
   the installation directory for the archive and extracted files. No nvcc
   or nvidia-smi is needed. The launcher receives an explicit VRAM tier.
@@ -36,7 +36,7 @@ use short prompts and often speculative decoding. They do not predict 512K laten
 The default target is the [V3sr community conversion](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF)
 with a Q8_0 trunk and MXFP4 experts. The launcher needs GGUF. Mistral's
 original sharded safetensors cannot be passed directly. The [default pins](defaults/main.yml)
-come from the [release README](https://github.com/V3sr/chonk.cpp/blob/v2.0.1/README.md#quickstart).
+come from the [upstream model table](https://github.com/V3sr/chonk.cpp/blob/v2.4.2/README.md#supported-models).
 SHA-256 checks identify the published files. They provide no assurance about
 the conversion process or model behavior.
 
@@ -110,6 +110,22 @@ Use an SSH tunnel or authenticated TLS proxy for other hosts. An optional
 Vault-backed API key is stored as a restricted file. Plain HTTP exposes
 requests and credentials to anyone able to observe the connection.
 
+### Upgrade from v2.0.1
+
+The [v2.4.2 release](https://github.com/V3sr/chonk.cpp/releases/tag/v2.4.2)
+fixes CUDA top-k selection for long contexts. Reapply the runtime playbook
+to install the new bundle alongside the old one and restart the service.
+Allow about 3 GiB of additional space under `install_dir`. The default GGUF
+and optional MTP draft are unchanged. Existing verified files are reused.
+
+- If you set `ct_runtime_chonkcpp_archive_url`, mirror
+  [chonk-v2.4.2-linux-x64-cuda.tar.gz](https://github.com/V3sr/chonk.cpp/releases/download/v2.4.2/chonk-v2.4.2-linux-x64-cuda.tar.gz)
+  and update the URL. The role checks its [pinned SHA-256](vars/main.yml).
+- Check `ct_runtime_chonkcpp_gpu_index` on multi-GPU guests. The new launcher
+  interprets numeric IDs in PCI bus order. The deployment probe and optional
+  systemd CUDA check use that order too. A previous index can select a
+  different card if CUDA previously enumerated the fastest device first.
+
 ## Variables
 
 All names in the table use the `ct_runtime_chonkcpp_` prefix.
@@ -119,7 +135,7 @@ All names in the table use the `ct_runtime_chonkcpp_` prefix.
 | `user`, `group`, `home` | `chonkcpp`, `chonkcpp`, `/var/lib/chonkcpp` | Dedicated service account and working directory. |
 | `supplementary_groups` | `[]` | Additional existing GPU access groups. |
 | `service_name`, `install_dir` | `chonkcpp.service`, `/opt/chonkcpp` | Dedicated systemd unit and root-owned installation. |
-| `archive_url` | GitHub CUDA v2.0.1 archive | Can point at an identical LAN copy. The pinned archive SHA-256 still applies. |
+| `archive_url` | GitHub CUDA v2.4.2 archive | Can point at an identical LAN copy. The pinned archive SHA-256 still applies. |
 | `driver_library_path` | `/usr/local/nvidia/lib64:/usr/local/nvidia/lib` | Driver search path after the bundle's bin directory. |
 | `model_mount`, `model_dir` | `/mnt/models`, its `NemoChonk-Nano-95B-A7B-chonk-GGUF` subdirectory | Dedicated mount and model directory at or below it. |
 | `model`, `draft` | Q8_0-MXFP4, Q3Kout-Q2Kexp | Each mapping has a GGUF basename in `name`, byte count in `size`, and lowercase `sha256` when verification is enabled. |
@@ -130,7 +146,7 @@ All names in the table use the `ct_runtime_chonkcpp_` prefix.
 | `nfs_mount_in_ct` | false | Provision NFS in the CT. Otherwise use a pre-mounted filesystem or the PVE play. |
 | `nfs_read_only`, `nfs_version` | true, `"4.1"` | NFS access mode and protocol for managed mounts. Writes require read-write access. |
 | `storage_reserve_gib` | 5 | Additional free space for transfers. |
-| `gpu_index`, `vram_tier` | 0, `24GB` | One CUDA index and card tier (12GB, 16GB, 24GB, 32GB, 48GB). The tier tunes the launcher without enforcing a memory cap. |
+| `gpu_index`, `vram_tier` | 0, `24GB` | One CT-visible GPU in PCI bus order and card tier (12GB, 16GB, 24GB, 32GB, 48GB). The tier tunes the launcher without enforcing a memory cap. |
 | `context`, `parallel` | 524288, 1 | Total context budget and number of slots. Use a single slot for the full 512K trial. |
 | `ubatch`, `cache_mib` | 512, 0 | Physical microbatch and MoE expert cache in MiB. Zero enables automatic sizing. |
 | `mtp` | false | Enable the separate MTP draft for speculative decoding. |

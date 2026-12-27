@@ -32,6 +32,8 @@
   become_user: "{{ ct_runtime_chonkcpp_user }}"
   environment:
     LD_LIBRARY_PATH: "{{ ct_runtime_chonkcpp_library_path }}"
+    # Match chonk_launch.py when --gpu-index is numeric.
+    CUDA_DEVICE_ORDER: PCI_BUS_ID
     CUDA_VISIBLE_DEVICES: "{{ ct_runtime_chonkcpp_gpu_index }}"
   block:
     - name: List devices visible to the bundled llama-server
