@@ -154,3 +154,8 @@ Expect the selected GGUF, one slot and a 524288-token window. Test retrieval
 near the beginning, middle and end of a long prompt separately. Measure
 prefill, decode, RAM and VRAM before adding MTP or other services.
 Reapply unchanged to check for unintended transfers or restarts.
+
+## Shared service supervision
+
+Use [`ct_runtime_supervision`](../ct_runtime_supervision/README.md) to configure
+CUDA startup checks and the worker health timer. Both features are opt-in.

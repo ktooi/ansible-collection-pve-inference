@@ -1,0 +1,15 @@
+---
+# Override only the desired keys in ct_runtime_supervision.
+ct_runtime_supervision: {}
+ct_runtime_supervision_defaults:
+  gpu_check_enabled: false
+  gpu_wait_timeout: 120
+  gpu_wait_interval: 5
+  gpu_min_devices: 0
+  watchdog_enabled: false
+  watchdog_interval: 30
+  watchdog_timeout: 5
+  watchdog_failure_threshold: 3
+  watchdog_startup_grace_period: 600
+  start_limit_interval_sec: 600
+  start_limit_burst: 3

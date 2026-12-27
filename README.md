@@ -416,6 +416,21 @@ The collection now performs explicit precondition checks where assumptions were 
 - CT side: distribution/version support assertions before runtime tasks via `tasks/variables.yml`
 - CT vLLM side: default preflight checks for `libcuda.so.1`, `/dev/nvidia*`, and `torch.cuda` availability inside the venv
 
+### GPU startup checks and worker recovery
+
+All eight runtime playbooks support [shared service supervision](roles/ct_runtime_supervision/README.md).
+For an NVIDIA guest, enable both checks in its inventory with
+
+```yaml
+ct_runtime_supervision:
+  gpu_check_enabled: true
+  watchdog_enabled: true
+```
+
+Strata enables both by default. Muse enables the watchdog by default.
+Other runtimes opt in. Check the role's endpoint and startup grace period
+before enabling automatic recovery.
+
 ### 2.5) Ensure CT login works for subsequent playbooks
 
 After `ct_create.yml`, runtime/validation playbooks connect to `ct_targets` via SSH.
@@ -535,6 +550,7 @@ Detailed role docs:
 - [`roles/host_nvidia_gpu/README.md`](roles/host_nvidia_gpu/README.md)
 - [`roles/host_amd_gpu/README.md`](roles/host_amd_gpu/README.md)
 - [`roles/ct_instance/README.md`](roles/ct_instance/README.md)
+- [`roles/ct_runtime_supervision/README.md`](roles/ct_runtime_supervision/README.md)
 - [`roles/ct_runtime_common/README.md`](roles/ct_runtime_common/README.md)
 - [`roles/ct_runtime_launcher_common/README.md`](roles/ct_runtime_launcher_common/README.md)
 - [`roles/ct_runtime_vllm/README.md`](roles/ct_runtime_vllm/README.md)
@@ -588,6 +604,10 @@ For separate STT and image CTs sharing the same host GPUs, see
 
 The [Strata role](roles/ct_runtime_strata/README.md) serves text chat in a CUDA-ready CT.
 Choose a 512K example and point it at a dedicated local or NFS mount.
+
+Strata checks GPU access at every start, saves engine logs and monitors
+the loaded model. See [recovery settings](roles/ct_runtime_strata/README.md#startup-and-recovery)
+and [optional API authentication](roles/ct_runtime_strata/README.md#optional-api-key).
 
 - [NemoChonk Nano](examples/strata/nemochonk-nano-512k.yml) uses Mistral MXFP4 safetensors on one or two GPUs. This is the default.
 - [Qwen4 35B-A3B](examples/strata/qwen4-35b-512k.yml) uses Unsloth UD-Q4_K_XL GGUF on one to four GPUs.

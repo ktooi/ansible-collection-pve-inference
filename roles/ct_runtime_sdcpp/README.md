@@ -223,3 +223,8 @@ checks pass, the design and OS/GPU support remain provisional.
 - [GNU nproc semantics](https://www.gnu.org/software/coreutils/manual/html_node/nproc-invocation.html)
 - [Coreutils 9.8 CPU-quota support](https://github.com/coreutils/coreutils/blob/v9.8/NEWS)
 - [systemd execution environment and PrivateTmp](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)
+
+## Shared service supervision
+
+Use [`ct_runtime_supervision`](../ct_runtime_supervision/README.md) to configure
+CUDA startup checks and the worker health timer. Both features are opt-in.

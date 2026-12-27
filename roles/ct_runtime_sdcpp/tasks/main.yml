@@ -5,6 +5,14 @@
 - name: Validate sd.cpp settings
   ansible.builtin.import_tasks: settings.yml
 
+- name: Validate shared runtime supervision
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.ct_runtime_supervision
+    tasks_from: validate
+  vars:
+    ct_runtime_supervision_target: "{{ ct_runtime_sdcpp_supervision }}"
+  when: ct_runtime_supervision is defined
+
 - name: Prepare shared NFS model storage when configured
   ansible.builtin.include_role:
     name: ktooi.pve_inference.model_nfs

@@ -382,3 +382,8 @@ also expects a working GPU command. If driver initialization fails, check the
 CT's device permissions and matching host libraries before retrying. For OOM
 failures first lower concurrency and context. Verify image inputs separately
 for a vision deployment. Reapply unchanged inventory and check for zero changes.
+
+## Shared service supervision
+
+Use [`ct_runtime_supervision`](../ct_runtime_supervision/README.md) to configure
+CUDA startup checks and the worker health timer. The watchdog is enabled by default. GPU startup checks are opt-in.

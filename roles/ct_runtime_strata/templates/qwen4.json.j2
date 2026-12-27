@@ -1,5 +1,8 @@
 {
   "arch": "qwen4exp_q4_lite",
+{% if ct_runtime_strata_engine_log_enabled %}
+  "log": "{{ ct_runtime_strata_log }}",
+{% endif %}
   "exe": "{{ ct_runtime_strata_executable }}",
   "cwd": "{{ ct_runtime_strata_terminal }}",
   "tokenizer": "{{ ct_runtime_strata_pack.path }}/pack/tokenizer",

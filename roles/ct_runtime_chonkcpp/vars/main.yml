@@ -15,3 +15,11 @@ ct_runtime_chonkcpp_argv: >-
       '--ubatch', ct_runtime_chonkcpp_ubatch | string, '--cache-mib', ct_runtime_chonkcpp_cache_mib | string,
       '--host', ct_runtime_chonkcpp_bind_host, '--port', ct_runtime_chonkcpp_port | string, '--jinja']
       + (['--draft', ct_runtime_chonkcpp_model_dir ~ '/' ~ ct_runtime_chonkcpp_draft.name] if ct_runtime_chonkcpp_mtp else []) }}
+
+ct_runtime_chonkcpp_supervision:
+  profile: chonkcpp
+  service: "{{ ct_runtime_chonkcpp_service_name }}"
+  host: "{{ ct_runtime_chonkcpp_bind_host }}"
+  port: "{{ ct_runtime_chonkcpp_port }}"
+  cuda: true
+  ids: ["{{ ct_runtime_chonkcpp_gpu_index }}"]

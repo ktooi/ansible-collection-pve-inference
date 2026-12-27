@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'roles/ct_runtime_muse_inference/files/watchdog.py'
+SCRIPT = Path(__file__).resolve().parents[1] / 'roles/ct_runtime_supervision/files/watchdog.py'
 spec = importlib.util.spec_from_file_location('watchdog', SCRIPT)
 watchdog = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(watchdog)
@@ -59,6 +59,26 @@ class WatchdogTests(unittest.TestCase):
 
     def tick(self, threshold=3, grace=300):
         watchdog.check('custom.service', '127.0.0.1', self.server.server_port, 1, threshold, grace, self.counter)
+
+    def test_shared_health_profiles(self):
+        for profile, endpoint, good, bad in [
+            ('chonkcpp', '/health', b'{"status":"ok"}', b'{"status":"loading"}'),
+            ('sdcpp', '/sdcpp/v1/models/status', b'{"state":"ready"}', b'{"state":"loading"}'),
+            ('ollama', '/api/version', b'{"version":"1.0"}', b'{}'),
+            ('vllm', '/health', b'', None),
+            ('sglang', '/health', b'', None),
+            ('tgi', '/health', b'', None),
+        ]:
+            with self.subTest(profile=profile):
+                self.server.status, self.server.body = 200, good
+                args = ('custom.service', '127.0.0.1', self.server.server_port, 1, 1, 0, self.counter, profile)
+                watchdog.check(*args)
+                self.restart.assert_not_called()
+                self.server.status, self.server.body = (503, b'') if bad is None else (200, bad)
+                watchdog.check(*args)
+                self.restart.assert_called_once()
+                self.restart.reset_mock()
+                self.assertEqual(self.server.paths[-2:], [endpoint, endpoint])
 
     def test_worker_failure_restarts_only_after_three_consecutive_errors(self):
         self.tick()

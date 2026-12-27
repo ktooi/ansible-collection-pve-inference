@@ -105,3 +105,21 @@
       - not ct_runtime_strata_mtp
     fail_msg: Use int8 or fp16 for Qwen4 and omit the Nano kv_init and MTP options.
   when: ct_runtime_strata_model_family == 'qwen4'
+
+- name: Validate Strata service restart and logging policy
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_strata_restart in ['no', 'on-failure', 'always']
+      - ct_runtime_strata_restart_sec is integer and ct_runtime_strata_restart_sec > 0
+      - ct_runtime_strata_start_limit_interval_sec is integer and ct_runtime_strata_start_limit_interval_sec >= 0
+      - ct_runtime_strata_start_limit_burst is integer and ct_runtime_strata_start_limit_burst > 0
+      - ct_runtime_strata_engine_log_enabled is boolean
+    fail_msg: Use valid systemd restart settings, integer intervals and a boolean logging switch.
+
+- name: Require a single URL-safe bearer token or an empty string to disable authentication
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_strata_api_key is string and ct_runtime_strata_api_key is match('^([A-Za-z0-9._~+/-]+=*)?\Z')
+      - ct_runtime_strata_api_key | lower != "none"
+      - ct_runtime_strata_python_server == (ct_runtime_strata_model_family == 'qwen4' or ct_runtime_strata_api_key | length > 0)
+  no_log: true

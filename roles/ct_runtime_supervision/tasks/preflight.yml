@@ -1,0 +1,9 @@
+---
+- name: Check the selected CUDA ordinals before building or downloading
+  ansible.builtin.command:
+    argv: >-
+      {{ ['python3', '-I', '-S', '-'] + (ct_runtime_supervision_devices | map('string') | list)
+         + (['--vmm'] if ct_runtime_supervision_target.profile == 'strata' else []) }}
+    stdin: "{{ lookup('ansible.builtin.file', 'check_cuda.py') }}"
+  environment: "{{ ct_runtime_supervision_target.environment | default({}) }}"
+  changed_when: false

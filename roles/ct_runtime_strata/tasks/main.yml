@@ -2,6 +2,13 @@
 - name: Validate Strata declarations
   ansible.builtin.import_tasks: settings.yml
 
+- name: Validate shared runtime supervision
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.ct_runtime_supervision
+    tasks_from: validate
+  vars:
+    ct_runtime_supervision_target: "{{ ct_runtime_strata_supervision }}"
+
 - name: Prepare shared NFS model storage when configured
   ansible.builtin.include_role:
     name: ktooi.pve_inference.model_nfs
@@ -28,7 +35,7 @@
         ct_runtime_common_directories: ["{{ ct_runtime_strata_home }}"]
         ct_runtime_common_create_venv: false
         ct_runtime_common_packages: >-
-          {{ (ct_runtime_strata_packages + ct_runtime_strata_profile.packages +
+          {{ (ct_runtime_strata_packages +
               ([] if ct_runtime_strata_binary else ct_runtime_strata_build_packages)) | unique }}
       block:
         - name: Guard against unrelated common role extra vars
@@ -65,20 +72,19 @@
           when: ct_model_nfs is defined
 
         - name: Check CUDA device access and virtual memory support
-          # Match the PCI bus ordering that the Qwen4 server uses to select CUDA_VISIBLE_DEVICES.
-          environment: "{{ {'CUDA_DEVICE_ORDER': 'PCI_BUS_ID'} if ct_runtime_strata_model_family == 'qwen4' else {} }}"
-          ansible.builtin.command:
-            argv: "{{ ['python3', '-I', '-'] + (ct_runtime_strata_gpu_ids | map('string') | list) }}"
-            stdin: "{{ lookup('ansible.builtin.file', 'check_cuda.py') }}"
-          changed_when: false
+          ansible.builtin.include_role:
+            name: ktooi.pve_inference.ct_runtime_supervision
+            tasks_from: preflight
+          vars:
+            ct_runtime_supervision_target: "{{ ct_runtime_strata_supervision }}"
 
         - name: Build or verify the selected Strata engine
           ansible.builtin.import_tasks: build.yml
-          when: not ct_runtime_strata_binary or ct_runtime_strata_model_family == 'qwen4'
+          when: not ct_runtime_strata_binary or ct_runtime_strata_python_server
 
-        - name: Prepare the Qwen4 Python server and GGUF tools
-          ansible.builtin.import_tasks: qwen4_runtime.yml
-          when: ct_runtime_strata_model_family == 'qwen4'
+        - name: Prepare the Strata Python API server and model tools
+          ansible.builtin.import_tasks: python_runtime.yml
+          when: ct_runtime_strata_python_server
 
         - name: Identify the native server before any model downloads
           when: ct_runtime_strata_model_family == 'nemochonk'
@@ -98,6 +104,7 @@
               - "'safetensors' in ct_runtime_strata_usage"
               - "'--served-model-name' in ct_runtime_strata_usage"
               - "'--kv-init' in ct_runtime_strata_usage"
+              - "not ct_runtime_strata_python_server or '--serve ' in ct_runtime_strata_usage"
             fail_msg: >-
               {{ ct_runtime_strata_executable }} must be the native strata-nemochonk CMake target.
               Check CUDA libraries or unset ct_runtime_strata_binary to build it. Pack-only ncx cannot load this snapshot.

@@ -48,3 +48,8 @@ flowchart TD
 | `ct_runtime_ollama_binary_dest_dir` | Archive extract destination | `/usr/local` | Absolute path |
 | `ct_runtime_ollama_extra_args` | Extra `ollama serve` args | `{{ ct_runtime_launcher_extra_args | default('') }}` | String |
 | `ct_runtime_ollama_pull_model` | Pull model after service start | `false` | `true` / `false` |
+
+## Shared service supervision
+
+Use [`ct_runtime_supervision`](../ct_runtime_supervision/README.md) to configure
+CUDA startup checks and the worker health timer. Both features are opt-in.

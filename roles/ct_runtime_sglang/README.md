@@ -35,3 +35,8 @@ Supported CT distributions: Debian 12/13, Ubuntu 22.04/24.04 LTS, and RHEL/AlmaL
 | `ct_runtime_sglang_mtp_num_draft_tokens` | Draft tokens used with MTP/EAGLE flags when enabled | `3` | Integer `>=1` |
 | `ct_runtime_sglang_extra_args` | Extra launcher args | `{{ ct_runtime_launcher_extra_args | default('') }}` | String |
 | `ct_runtime_sglang_version` | Optional pinned package version | `""` | Empty or version string |
+
+## Shared service supervision
+
+Use [`ct_runtime_supervision`](../ct_runtime_supervision/README.md) to configure
+CUDA startup checks and the worker health timer. Both features are opt-in.

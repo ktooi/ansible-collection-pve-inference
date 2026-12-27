@@ -29,6 +29,15 @@ configuration. Prepare maps locally so weights can remain on read-only storage.
 Verify existing files by default. Require sizes and SHA-256 for mirror downloads
 to retain the storage budget and integrity checks.
 
+Check selected GPU ordinals at deployment and on every service start. Bound
+the device wait and systemd retries. Retain engine stderr separately from
+the API log. Use a per-service timer to detect a failed worker even when
+the API process stays up. Leave inactive and rate-limited services alone.
+
+Use the upstream Python server for Qwen4 and for Nano when authentication
+is requested. Standalone Nano serves unauthenticated HTTP and handles one
+request at a time. Its watchdog tolerates response timeouts during generation.
+
 ## Consequences
 
 The role serves text chat on one or two CUDA GPUs for Nano and up to four

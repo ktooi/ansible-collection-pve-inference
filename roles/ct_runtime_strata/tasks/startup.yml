@@ -1,0 +1,55 @@
+---
+- name: Create the root-managed directory for this service
+  ansible.builtin.file:
+    path: "{{ ct_runtime_strata_service_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Install the API key for systemd without putting it on the command line
+  ansible.builtin.copy:
+    content: "STRATA_API_KEY={{ ct_runtime_strata_api_key }}\n"
+    dest: "{{ ct_runtime_strata_service_dir }}/api.env"
+    owner: root
+    group: root
+    mode: '0600'
+  when: ct_runtime_strata_api_key | length > 0
+  no_log: true
+  diff: false
+  notify: Restart Strata
+
+- name: Prepare persistent engine logging before systemd opens stderr
+  when: ct_runtime_strata_engine_log_enabled
+  block:
+    - name: Keep log paths under root control
+      ansible.builtin.file:
+        path: "{{ ct_runtime_strata_log | dirname }}"
+        state: directory
+        owner: root
+        group: "{{ ct_runtime_strata_group }}"
+        mode: '0750'
+
+    - name: Allow the service to append without truncating existing logs
+      ansible.builtin.file:
+        path: "{{ ct_runtime_strata_log }}"
+        state: touch
+        owner: "{{ ct_runtime_strata_user }}"
+        group: "{{ ct_runtime_strata_group }}"
+        mode: '0640'
+        access_time: preserve
+        modification_time: preserve
+
+    - name: Rotate engine stderr without restarting a loaded model
+      ansible.builtin.template:
+        src: logrotate.j2
+        dest: "/etc/logrotate.d/strata-engine-{{ ct_runtime_strata_unit }}"
+        owner: root
+        group: root
+        mode: '0644'
+
+- name: Remove the rotation policy when file logging is disabled
+  ansible.builtin.file:
+    path: "/etc/logrotate.d/strata-engine-{{ ct_runtime_strata_unit }}"
+    state: absent
+  when: not ct_runtime_strata_engine_log_enabled

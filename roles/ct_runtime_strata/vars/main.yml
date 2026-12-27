@@ -1,8 +1,8 @@
 ---
 # tools/packaging/nemochonk/build.py normally ships ncx under the same executable name.
-ct_runtime_strata_tag: v0.2.42
-ct_runtime_strata_revision: 64056e7d70b1a39ab2a69bb5bb33896e881a7bfd
-ct_runtime_strata_engine_version: "0.1.94"
+ct_runtime_strata_tag: v0.2.44
+ct_runtime_strata_revision: 464a7bde8c67caf98a65a971fa8bc9856720941c
+ct_runtime_strata_engine_version: "0.1.96"
 ct_runtime_strata_profiles:
   nemochonk:
     format: safetensors
@@ -15,7 +15,6 @@ ct_runtime_strata_profiles:
     target: strata-nemochonk
     source: engine/src/nemochonk
     cmake_args: []
-    packages: []
   qwen4:
     format: gguf
     directory: Qwen4-35B-A3B-GGUF/UD-Q4_K_XL
@@ -27,9 +26,10 @@ ct_runtime_strata_profiles:
     target: strata
     source: engine
     cmake_args: [-DSTRATA_ENABLE_CUDA=ON, -DSTRATA_BUILD_TESTS=OFF, -DSTRATA_GEOMETRY=q4_lite]
-    packages: [git, python3-venv, python3-packaging]
 ct_runtime_strata_profile: "{{ ct_runtime_strata_profiles[ct_runtime_strata_model_family] }}"
-ct_runtime_strata_packages: [acl, sudo, ca-certificates, python3, util-linux]
+ct_runtime_strata_packages: >-
+  {{ ['acl', 'sudo', 'ca-certificates', 'python3', 'util-linux'] + (['logrotate'] if ct_runtime_strata_engine_log_enabled else [])
+     + (['git', 'python3-venv', 'python3-packaging'] if ct_runtime_strata_python_server else []) }}
 ct_runtime_strata_build_packages: [build-essential, git, cmake, ninja-build]
 ct_runtime_strata_source_dir: "{{ ct_runtime_strata_home }}/source-{{ ct_runtime_strata_revision }}"
 ct_runtime_strata_build_dir: >-
@@ -75,3 +75,41 @@ ct_runtime_strata_qwen4_files:
     sha256: 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4
 ct_runtime_strata_files: >-
   {{ ct_runtime_strata_model_files if ct_runtime_strata_model_profile == 'custom' else ct_runtime_strata_profile.files }}
+
+ct_runtime_strata_unit: "{{ ct_runtime_strata_service_name | regex_replace('[.]service$', '') }}"
+ct_runtime_strata_service_dir: "/etc/strata/{{ ct_runtime_strata_unit }}"
+ct_runtime_strata_log: "/var/log/strata/{{ ct_runtime_strata_unit }}/engine.log"
+# The standalone Nano HTTP server has no authentication. Its --serve protocol
+# also works behind the same upstream API server that handles Qwen4.
+ct_runtime_strata_python_server: "{{ ct_runtime_strata_model_family == 'qwen4' or ct_runtime_strata_api_key | length > 0 }}"
+ct_runtime_strata_nano_args: >-
+  {{ ['--model', ct_runtime_strata_model_dir,
+      '--gpus', ct_runtime_strata_gpu_ids | length | string, '--gpu-ids', ct_runtime_strata_gpu_ids | join(','),
+      '--ctx', ct_runtime_strata_context | string, '--kv', ct_runtime_strata_kv,
+      '--elastic', '1', '--kv-init', ct_runtime_strata_kv_init | string,
+      '--vram-reserve-gb', ct_runtime_strata_vram_reserve_gib | string, '--expert-profile', 'off',
+      '--mtp', ct_runtime_strata_mtp | int | string, '--mtp-depth', '2', '--mtp-adaptive', '1'] }}
+
+ct_runtime_strata_supervision:
+  profile: strata
+  service: "{{ ct_runtime_strata_service_name }}"
+  host: "{{ ct_runtime_strata_bind_host }}"
+  port: "{{ ct_runtime_strata_port }}"
+  cuda: true
+  ids: "{{ ct_runtime_strata_gpu_ids }}"
+  environment: "{{ {'CUDA_DEVICE_ORDER': 'PCI_BUS_ID'} if ct_runtime_strata_model_family == 'qwen4' else {} }}"
+  directory: "{{ ct_runtime_strata_service_dir }}"
+  family: "{{ ct_runtime_strata_model_family }}"
+  model: "{{ ct_runtime_strata_served_model_name }}"
+  python_server: "{{ ct_runtime_strata_python_server }}"
+  defaults:
+    gpu_check_enabled: true
+    gpu_wait_timeout: "{{ ct_runtime_strata_gpu_wait_timeout }}"
+    gpu_wait_interval: "{{ ct_runtime_strata_gpu_wait_interval }}"
+    start_limit_interval_sec: "{{ ct_runtime_strata_start_limit_interval_sec }}"
+    start_limit_burst: "{{ ct_runtime_strata_start_limit_burst }}"
+    watchdog_enabled: "{{ ct_runtime_strata_watchdog_enabled }}"
+    watchdog_interval: "{{ ct_runtime_strata_watchdog_interval }}"
+    watchdog_timeout: "{{ ct_runtime_strata_watchdog_timeout }}"
+    watchdog_failure_threshold: "{{ ct_runtime_strata_watchdog_failure_threshold }}"
+    watchdog_startup_grace_period: "{{ ct_runtime_strata_watchdog_startup_grace_period }}"

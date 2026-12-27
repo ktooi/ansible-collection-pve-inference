@@ -1,0 +1,10 @@
+[Unit]
+Description=Monitor worker health for {{ ct_runtime_supervision_service }}
+
+[Timer]
+OnActiveSec={{ ct_runtime_supervision_policy.watchdog_interval }}s
+OnUnitInactiveSec={{ ct_runtime_supervision_policy.watchdog_interval }}s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

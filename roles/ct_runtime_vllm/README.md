@@ -325,3 +325,8 @@ network or behind an authenticated proxy.
 Local validation covers configuration, templates, and Ansible syntax. GPU model
 loading, recognition accuracy, and image/video generation have not been tested
 on deployment hardware.
+
+## Shared service supervision
+
+Use [`ct_runtime_supervision`](../ct_runtime_supervision/README.md) to configure
+CUDA startup checks and the worker health timer. Both features are opt-in.

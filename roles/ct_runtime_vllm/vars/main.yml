@@ -1,0 +1,11 @@
+---
+
+ct_runtime_vllm_supervision:
+  profile: vllm
+  service: "{{ ct_runtime_vllm_service_name }}"
+  host: "{{ ct_runtime_vllm_bind_host }}"
+  port: "{{ ct_runtime_vllm_port }}"
+  cuda: "{{ ct_runtime_vllm_device == 'cuda' }}"
+  count: >-
+    {{ (ct_runtime_vllm_tensor_parallel_size | int * ct_runtime_vllm_pipeline_parallel_size | int)
+       if ct_runtime_vllm_backend == 'core' else 1 }}

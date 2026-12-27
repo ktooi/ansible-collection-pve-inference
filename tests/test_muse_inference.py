@@ -46,6 +46,8 @@ class MuseTests(unittest.TestCase):
         (collection / 'roles/ct_model_artifacts').symlink_to(ROOT / 'roles/ct_model_artifacts')
         self.role = collection / 'roles' / ROLE
         shutil.copytree(ROOT / 'roles' / ROLE, self.role)
+        self.supervision = collection / 'roles/ct_runtime_supervision'
+        shutil.copytree(ROOT / 'roles/ct_runtime_supervision', self.supervision)
         self.home = self.root / 'home'
         self.config = self.root / 'etc'
         self.venv = self.root / 'venv'
@@ -113,6 +115,20 @@ selection.write_text(json.dumps(sys.argv[1:]))
         restart['ansible.builtin.debug'] = {'msg': 'RESTART MUSE'}
         handlers.write_text(yaml.safe_dump([restart]))
 
+        for name in ('startup', 'watchdog'):
+            path = self.supervision / f'tasks/{name}.yml'
+            tasks = yaml.safe_load(path.read_text().replace('/etc/systemd/system/', f'{self.root}/')
+                                   .replace('/run/', f'{self.root}/run/'))
+            for block in tasks:
+                for task in block.get('block', [block]):
+                    for action in ('ansible.builtin.copy', 'ansible.builtin.template', 'ansible.builtin.file'):
+                        if action in task:
+                            task[action].pop('owner', None)
+                            task[action].pop('group', None)
+                    if 'ansible.builtin.systemd_service' in task:
+                        task['ansible.builtin.debug'] = {'msg': task.pop('ansible.builtin.systemd_service')}
+            path.write_text(yaml.safe_dump(tasks))
+
     def play(self, *parts, success=True, check=False, **settings):
         tasks = [{'ansible.builtin.include_role': {
             'name': 'ktooi.pve_inference.' + ROLE, 'tasks_from': part,
@@ -161,19 +177,7 @@ selection.write_text(json.dumps(sys.argv[1:]))
         self.assertFalse(self.config.exists())
 
     def test_watchdog_install_update_and_removal_do_not_restart_muse(self):
-        path = self.role / 'tasks/watchdog.yml'
-        blocks = yaml.safe_load(path.read_text().replace('/etc/systemd/system/', f'{self.root}/')
-                                .replace('/run/', f'{self.root}/run/'))
-        for block in blocks:
-            for task in block['block']:
-                for action in ('ansible.builtin.copy', 'ansible.builtin.template'):
-                    if action in task:
-                        task[action].pop('owner')
-                        task[action].pop('group')
-                if 'ansible.builtin.systemd_service' in task:
-                    task['ansible.builtin.debug'] = {'msg': task.pop('ansible.builtin.systemd_service')}
-        path.write_text(yaml.safe_dump(blocks))
-        parts = ('settings', 'service', 'watchdog')
+        parts = ('settings', 'service')
         options = dict(service_name='custom.service', bind_host='::', port=8100)
         timer = self.root / 'custom-watchdog.timer'
         service = self.root / 'custom-watchdog.service'

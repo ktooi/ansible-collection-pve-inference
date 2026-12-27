@@ -1,0 +1,10 @@
+{% set policy = ct_runtime_supervision_policy %}
+[Unit]
+StartLimitIntervalSec={{ policy.start_limit_interval_sec }}
+StartLimitBurst={{ policy.start_limit_burst }}
+{% if ct_runtime_supervision_gpu %}
+
+[Service]
+TimeoutStartSec={{ policy.gpu_wait_timeout + 30 }}s
+ExecStartPre=/usr/bin/python3 -I -S {{ ct_runtime_supervision_dir }}/check_cuda.py --wait {{ policy.gpu_wait_timeout }} {{ policy.gpu_wait_interval }} {{ ct_runtime_supervision_devices | join(' ') }}{{ ' --vmm' if ct_runtime_supervision_target.profile == 'strata' else '' }}
+{% endif %}

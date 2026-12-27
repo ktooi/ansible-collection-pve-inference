@@ -1,0 +1,34 @@
+---
+- name: Validate runtime supervision options
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_supervision is mapping
+      - ct_runtime_supervision.keys() | difference(ct_runtime_supervision_defaults.keys()) | length == 0
+      - ct_runtime_supervision_policy.gpu_check_enabled is boolean and ct_runtime_supervision_policy.watchdog_enabled is boolean
+      - ct_runtime_supervision_policy.gpu_wait_timeout is integer and ct_runtime_supervision_policy.gpu_wait_timeout >= 0
+      - ct_runtime_supervision_policy.gpu_wait_interval is integer and ct_runtime_supervision_policy.gpu_wait_interval > 0
+      - ct_runtime_supervision_policy.gpu_min_devices is integer and 0 <= ct_runtime_supervision_policy.gpu_min_devices <= 256
+      - ct_runtime_supervision_policy.watchdog_interval is integer and ct_runtime_supervision_policy.watchdog_interval > 0
+      - ct_runtime_supervision_policy.watchdog_timeout is integer and ct_runtime_supervision_policy.watchdog_timeout > 0
+      - ct_runtime_supervision_policy.watchdog_failure_threshold is integer and ct_runtime_supervision_policy.watchdog_failure_threshold > 0
+      - ct_runtime_supervision_policy.watchdog_startup_grace_period is integer and ct_runtime_supervision_policy.watchdog_startup_grace_period >= 0
+      - ct_runtime_supervision_policy.start_limit_interval_sec is integer and ct_runtime_supervision_policy.start_limit_interval_sec >= 0
+      - ct_runtime_supervision_policy.start_limit_burst is integer and ct_runtime_supervision_policy.start_limit_burst > 0
+    fail_msg: Check ct_runtime_supervision keys, boolean switches, device count, timeouts and restart limits.
+
+- name: Validate service identifiers and probe arguments before installing root-owned files
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_supervision_service is match('^[a-zA-Z0-9][a-zA-Z0-9_.@-]*[.]service\Z')
+      - ct_runtime_supervision_dir is match('^(/[a-zA-Z0-9_.@+-]+)+\Z')
+      - "'.' not in ct_runtime_supervision_dir.split('/') and '..' not in ct_runtime_supervision_dir.split('/')"
+      - ct_runtime_supervision_target.profile in ['strata', 'muse', 'chonkcpp', 'vllm', 'sglang', 'tgi', 'ollama', 'sdcpp']
+      - ct_runtime_supervision_target.cuda is boolean
+      - ct_runtime_supervision_target.count | default(1) is integer and 1 <= ct_runtime_supervision_target.count | default(1) <= 256
+      - ct_runtime_supervision_target.ids | default([]) | reject('integer') | list | length == 0
+      - ct_runtime_supervision_target.ids | default([]) | select('lt', 0) | list | length == 0
+      - ct_runtime_supervision_host is match('^[a-zA-Z0-9_.:-]+\Z')
+      - ct_runtime_supervision_target.port | string is match('^[0-9]+\Z') and 1 <= ct_runtime_supervision_target.port | int <= 65535
+      - ct_runtime_supervision_target.profile != 'strata' or ct_runtime_supervision_target.family in ['nemochonk', 'qwen4']
+      - ct_runtime_supervision_target.profile != 'strata' or ct_runtime_supervision_target.model is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*\Z')
+    fail_msg: Use a valid runtime service name, local probe endpoint, CUDA ordinals and model identity.

@@ -36,3 +36,8 @@ Supported CT distributions: Debian 12/13, Ubuntu 22.04/24.04 LTS, and RHEL/AlmaL
 | `ct_runtime_tgi_max_total_tokens` | Max total tokens | `{{ ct_runtime_launcher_context_length | default(8192) }}` | Integer `>=1` |
 | `ct_runtime_tgi_max_concurrent_requests` | Max concurrent requests | `{{ ct_runtime_launcher_max_num_seqs | default(32) }}` | Integer `>=1` |
 | `ct_runtime_tgi_extra_args` | Extra launcher args | `{{ ct_runtime_launcher_extra_args | default('') }}` | String |
+
+## Shared service supervision
+
+Use [`ct_runtime_supervision`](../ct_runtime_supervision/README.md) to configure
+CUDA startup checks and the worker health timer. Both features are opt-in.

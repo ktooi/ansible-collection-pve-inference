@@ -42,6 +42,13 @@
     daemon_reload: true
   when: ct_runtime_sdcpp_unit.changed
 
+- name: Configure shared runtime supervision
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.ct_runtime_supervision
+  vars:
+    ct_runtime_supervision_target: "{{ ct_runtime_sdcpp_supervision }}"
+  when: ct_runtime_supervision is defined
+
 - name: Apply notified sd.cpp changes before readiness checks
   ansible.builtin.meta: flush_handlers
 
