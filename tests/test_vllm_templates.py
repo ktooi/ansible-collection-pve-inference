@@ -35,6 +35,17 @@ class VllmServiceTests(unittest.TestCase):
                 self.assertIn('${INFER_VLLM_EXTRA_ARGS}', unit)
                 self.assertEqual(unit.count('ExecStart='), 1)
 
+    def test_explicit_kv_cache_and_tokenizer_only_apply_to_core(self):
+        for logging in [True, False]:
+            for backend in ['core', 'omni']:
+                with self.subTest(backend=backend, logging=logging):
+                    unit = self.render(backend, logging, ct_runtime_vllm_kv_cache_memory_bytes=4294967296,
+                                       ct_runtime_vllm_tokenizer='/models/tokenizer')
+                    self.assertEqual('--tokenizer /models/tokenizer' in unit, backend == 'core')
+                    self.assertNotIn('--tokenizer ', self.render(backend, logging))
+                    self.assertEqual('--kv-cache-memory-bytes 4294967296' in unit, backend == 'core')
+                    self.assertNotIn('--kv-cache-memory-bytes', self.render(backend, logging))
+
     def test_mtp_and_language_model_flags_reach_only_the_core_process(self):
         for backend in ['core', 'omni']:
             for logging in [True, False]:

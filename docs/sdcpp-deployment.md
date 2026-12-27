@@ -18,7 +18,7 @@ create CTs, update host drivers or stop other GPU workloads.
 | Execution | Native executable and systemd in an existing GPU CT |
 | Guest OS path | Debian 12/13 or Ubuntu 22.04/24.04; target deployment not yet validated |
 | GPU backend | CUDA; explicitly provisioned compatible host driver and guest toolkit |
-| sd.cpp revision | `fc350be2ceeeb859bcc201ac435591ed7d46821d` |
+| sd.cpp revision | `75c49f8551fd1c9fb2b7747a78311a138a7e29e6` |
 | Model example | [P-H3 W4A8/INT8](../examples/sdcpp/p-h3-image-w4a8.yml) |
 | Model revision | `PrunaAI/P-H3-Image-Comfy@44a0fb73f299da1bb715bdb5ff59ce3fd3c6f543` |
 | Default service | `sdcpp.service` |
@@ -211,8 +211,15 @@ curl --fail-with-body http://127.0.0.1:1234/sdcpp/v1/models/status
 curl --fail-with-body http://127.0.0.1:1234/v1/models
 ```
 
-The native status must report `state: ready`. An HTTP listener with `empty`,
-`loading` or `error` is not a loaded model. The compatibility model ID is
+For a shared GPU, `ct_runtime_sdcpp_weight_residency_ttl: 300` releases cached
+weights after five idle minutes. Status polls keep working without extending
+the timer. The next job must read the model again, which can be slow over NFS.
+The default leaves weight eviction disabled.
+
+The new server reports `state: configured`. The role enables `--eager-load`
+on the pinned revision to load the model before listening. Older builds return
+`state: ready`. The role rejects `empty`, `loading` and `error`. Confirm actual
+inference with a generation request. The compatibility model ID is
 currently `sd-cpp-local`; the model list does not implement vLLM-style model
 dispatch.
 
@@ -285,8 +292,8 @@ journalctl -u sdcpp.service --since '-2 minutes' -n 100 --no-pager
 Confirm that `PrivateTmp` is disabled, the namespace failure no longer recurs,
 and the server proceeds to model loading. Initial CLI model loading happens before
 HTTP listen, so an immediate API connection refusal can still occur while loading.
-After the listener starts, require the native model status to return `state=ready`;
-successful service start alone is not deployment acceptance.
+After the listener starts, require `configured` (or `ready` on older builds). A
+successful service start alone does not establish deployment acceptance.
 
 After applying the updated role with `private_tmp: false`, remove only this
 temporary workaround once the managed unit itself contains the new setting:
@@ -446,9 +453,9 @@ reason to revise the profile or implementation before accepting the design.
 
 All sd.cpp links below are pinned to the inspected source revision.
 
-- [P-H3 guide](https://github.com/leejet/stable-diffusion.cpp/blob/fc350be2ceeeb859bcc201ac435591ed7d46821d/docs/p_h3_image.md)
-- [P-H3 server recipe](https://github.com/leejet/stable-diffusion.cpp/blob/fc350be2ceeeb859bcc201ac435591ed7d46821d/examples/server/recipes/p-h3-image.json)
-- [Backend placement and auto-fit](https://github.com/leejet/stable-diffusion.cpp/blob/fc350be2ceeeb859bcc201ac435591ed7d46821d/docs/backend.md)
-- [Packed quantization formats](https://github.com/leejet/stable-diffusion.cpp/blob/fc350be2ceeeb859bcc201ac435591ed7d46821d/docs/int8_convrot.md)
-- [Server API](https://github.com/leejet/stable-diffusion.cpp/blob/fc350be2ceeeb859bcc201ac435591ed7d46821d/examples/server/api.md)
+- [P-H3 guide](https://github.com/leejet/stable-diffusion.cpp/blob/75c49f8551fd1c9fb2b7747a78311a138a7e29e6/docs/models/p_h3_image.md)
+- [P-H3 server recipe](https://github.com/leejet/stable-diffusion.cpp/blob/75c49f8551fd1c9fb2b7747a78311a138a7e29e6/examples/server/recipes/p-h3-image.json)
+- [Backend placement and auto-fit](https://github.com/leejet/stable-diffusion.cpp/blob/75c49f8551fd1c9fb2b7747a78311a138a7e29e6/docs/guides/backend.md)
+- [Packed quantization formats](https://github.com/leejet/stable-diffusion.cpp/blob/75c49f8551fd1c9fb2b7747a78311a138a7e29e6/docs/guides/int8_convrot.md)
+- [Server API](https://github.com/leejet/stable-diffusion.cpp/blob/75c49f8551fd1c9fb2b7747a78311a138a7e29e6/examples/server/api.md)
 - [Pinned model repository](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/tree/44a0fb73f299da1bb715bdb5ff59ce3fd3c6f543)

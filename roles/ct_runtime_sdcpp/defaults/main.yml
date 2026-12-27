@@ -1,7 +1,7 @@
 ---
 # Native runtime only. Host drivers and CT device/library exposure are prerequisites.
 ct_runtime_sdcpp_repository: https://github.com/leejet/stable-diffusion.cpp.git
-ct_runtime_sdcpp_revision: fc350be2ceeeb859bcc201ac435591ed7d46821d
+ct_runtime_sdcpp_revision: "{{ ct_runtime_sdcpp_release_revision }}"
 ct_runtime_sdcpp_cuda: true
 ct_runtime_sdcpp_cuda_home: /usr/local/cuda
 ct_runtime_sdcpp_nvcc: "{{ ct_runtime_sdcpp_cuda_home }}/bin/nvcc"
@@ -38,6 +38,10 @@ ct_runtime_sdcpp_backend: "{{ 'cuda0' if ct_runtime_sdcpp_cuda else 'cpu' }}"
 ct_runtime_sdcpp_split_mode: layer
 ct_runtime_sdcpp_max_vram: ""
 ct_runtime_sdcpp_auto_fit: true
+# Older custom revisions may predate these server options.
+ct_runtime_sdcpp_eager_load: "{{ ct_runtime_sdcpp_revision == ct_runtime_sdcpp_release_revision }}"
+ct_runtime_sdcpp_max_generation_pixels: null
+ct_runtime_sdcpp_weight_residency_ttl: null
 # Each list item is exactly one argument, never a shell command fragment.
 ct_runtime_sdcpp_extra_args: []
 ct_runtime_sdcpp_min_cuda_devices: 1

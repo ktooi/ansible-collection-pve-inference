@@ -1,11 +1,11 @@
 {
   "subject": "P-H3-Image sd.cpp deployment trial",
-  "reviewed_date": "2026-11-09",
+  "reviewed_date": "2026-12-27",
   "timezone": "Asia/Tokyo",
   "status": "Source reviewed; deployment and GPU inference acceptance pending",
   "sdcpp": {
     "repository": "https://github.com/leejet/stable-diffusion.cpp",
-    "revision": "fc350be2ceeeb859bcc201ac435591ed7d46821d"
+    "revision": "75c49f8551fd1c9fb2b7747a78311a138a7e29e6"
   },
   "model": {
     "repository": "PrunaAI/P-H3-Image-Comfy",

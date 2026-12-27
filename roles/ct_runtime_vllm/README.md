@@ -95,6 +95,8 @@ flowchart TD
 | `ct_runtime_vllm_pipeline_parallel_size` | Pipeline parallel size | `1` | Integer `>=1` |
 | `ct_runtime_vllm_gpu_memory_utilization` | GPU memory utilization ratio | `0.9` | Float `0.1..1.0` |
 | `ct_runtime_vllm_dtype` | Weights/compute dtype | `auto` | `auto`, `float16`, `bfloat16`, etc. |
+| `ct_runtime_vllm_tokenizer` | Core tokenizer override, for example a compatible processor snapshot on a model share | Empty | Plain local path or Hub ID |
+| `ct_runtime_vllm_kv_cache_memory_bytes` | Core KV cache budget in bytes **per GPU**. Overrides automatic sizing from GPU memory utilization for the KV cache. Leave room for weights and runtime allocations. | `null` | Positive integer or null |
 | `ct_runtime_vllm_kv_cache_dtype` | KV cache dtype | `auto` | `auto`, `fp8`, etc. |
 | `ct_runtime_vllm_max_model_len` | Max model context length | `8192` | Integer `>=1` |
 | `ct_runtime_vllm_max_num_seqs` | Max concurrent sequences | `32` | Integer `>=1` |
@@ -128,13 +130,13 @@ flowchart TD
 | `ct_runtime_vllm_hf_cache_dir` | Hugging Face cache dir | `""` | Empty or absolute path |
 | `ct_runtime_vllm_hf_token` | Hugging Face Hub token exported as `HF_TOKEN` | `""` | Empty or token string (prefer Ansible Vault) |
 | `ct_runtime_vllm_extra_args` | Extra CLI args | `""` | String |
-| `ct_runtime_vllm_version` | Pin version (optional) | `""` | Empty or semantic version string |
+| `ct_runtime_vllm_version` | vLLM wheel version | `0.36.0` for Core, `0.34.0` for Omni with `present` | Empty or version string |
 | `ct_runtime_vllm_torch_package` | Optional pinned torch package reinstalled **after** vLLM install (for CUDA/driver alignment) | `""` | Empty or pip requirement string (e.g. `torch==2.6.0`) |
 | `ct_runtime_vllm_torch_extra_index_url` | Optional extra index URL for `ct_runtime_vllm_torch_package` | `""` | Empty or URL (e.g. `https://download.pytorch.org/whl/cu124`) |
 | `ct_runtime_vllm_torch_backend` | Informational compatibility hint only (not passed to `vllm serve`) | `""` | Empty or backend string (e.g. `cu129`) |
 
 
-> CUDA preflight note: by default this role validates `/dev/nvidia*`, `libcuda.so.1`, `nvidia-smi -L`, and torch CUDA visibility. `nvidia-smi` failures are warnings by default (`ct_runtime_vllm_fail_on_nvidia_smi_probe: false`) while torch preflight remains enforced. Torch `strict` mode requires both `torch.cuda.is_available()==True` and `device_count > 0`. Use `ct_runtime_vllm_torch_cuda_probe_mode: count` only if you intentionally want a relaxed check. When `ct_runtime_vllm_torch_backend` or `ct_runtime_vllm_version` is set, preflight is automatically relaxed from `strict` to `count` to avoid false negatives caused by installer/backend mismatches before vLLM runtime initialization.
+> CUDA preflight note: by default this role validates `/dev/nvidia*`, `libcuda.so.1`, `nvidia-smi -L`, and torch CUDA visibility. `nvidia-smi` failures are warnings by default (`ct_runtime_vllm_fail_on_nvidia_smi_probe: false`) while torch preflight remains enforced. Torch `strict` mode requires both `torch.cuda.is_available()==True` and `device_count > 0`. Use `ct_runtime_vllm_torch_cuda_probe_mode: count` only if you intentionally want a relaxed check. When `ct_runtime_vllm_torch_backend` is set or a nonempty version differs from the reviewed backend release, preflight is automatically relaxed from `strict` to `count` to avoid false negatives caused by installer/backend mismatches before vLLM runtime initialization.
 >
 > NVCC/CUDA_HOME note: some vLLM/Triton combinations require `nvcc`/`CUDA_HOME` at runtime. This role derives `CUDA_HOME` from `ct_runtime_vllm_cuda_home`, `/usr/local/cuda`, `command -v nvcc`, `/usr/local/cuda-*/bin/nvcc`, pip fallback package resolution (including `venv/bin/nvcc` probe), when toolkit binaries are unavailable, and writes it into `vllm` environment. The role intentionally does not treat `/usr/local/nvidia` alone as CUDA_HOME unless `nvcc` is actually resolvable, because some kernels (e.g. FlashInfer paths) invoke `${CUDA_HOME}/bin/nvcc` directly. If `ct_runtime_vllm_cuda_home` is set but `<cuda_home>/bin/nvcc` is missing, the explicit value is ignored and auto-detection is used to avoid `/usr/local/nvidia/bin/nvcc: not found` runtime failures. When resolved, it also prepends the derived nvcc `bin` path to `PATH` in the vLLM env file.
 > systemd environment files do not expand `${PATH}`. When nvcc is resolved, the role writes a complete literal `PATH` and `INFER_VLLM_PATH`, then restores that path after login-profile processing so both system commands and nvcc remain available. Customize the literal base directories with `ct_runtime_vllm_base_path`.
@@ -194,9 +196,19 @@ see [LoRA deployment](../../docs/lora-deployment.md). Core registers named
 adapters; Omni uses request-time selection. An empty adapter list preserves the
 existing launch arguments.
 
-The official main-branch documentation was reviewed on 2026-11-03. Supported models
-and APIs depend on the installed release. New features documented on main may be
-unavailable in earlier stable releases.
+The release references below cover Core 0.36.0 and Omni 0.34.0. Supported models
+and APIs depend on the installed release. Core 0.36.0 includes Qwen4 MoE and
+the `qwen4` tool and reasoning parsers. Select these only with a compatible
+model and tokenizer. Check the hardware requirements of each quantization.
+When the weight repository needs a separate compatible tokenizer, supply a
+trusted local snapshot and remove any duplicate flags from `extra_args`.
+
+```yaml
+ct_runtime_vllm_tokenizer: /mnt/models/qwen4-tokenizer
+ct_runtime_vllm_reasoning_parser: qwen4
+ct_runtime_vllm_tool_call_parser: qwen4
+ct_runtime_vllm_enable_auto_tool_choice: true
+```
 
 | Capability | Backend | Example model / API |
 |---|---|---|
@@ -263,12 +275,15 @@ ct_runtime_vllm_backend: omni
 ct_runtime_vllm_model: Qwen/Qwen-Image
 # For video generation, replace the model above with:
 # ct_runtime_vllm_model: Wan-AI/Wan2.2-T2V-A14B-Diffusers
-ct_runtime_vllm_version: '0.32.0'
-ct_runtime_vllm_omni_version: '0.32.0'
+ct_runtime_vllm_version: '0.34.0'
+ct_runtime_vllm_omni_version: '0.34.0'
 ```
 
-The 0.32.0 pairing follows the official Omni installation instructions reviewed
-above. The upstream test environment uses Python 3.12, PyTorch 2.13, and CUDA 13.0.
+The [Omni 0.34.0 release](https://github.com/vllm-project/vllm-omni/releases/tag/v0.34.0)
+targets vLLM 0.34.0. All stages require Model Runner V2. Review any custom
+`model_runner: v1` overrides and remove the retired `--shm-threshold-bytes`
+argument before upgrading. The upstream CUDA setup uses Python 3.12,
+PyTorch 2.14.0 and CUDA 13.0.
 A compatible NVIDIA driver and sufficient VRAM are required. CT OS support alone
 does not guarantee wheel, Python, or CUDA compatibility. Use a fresh dedicated venv
 and configure `ct_runtime_common` and this role to use the same venv path.
@@ -299,9 +314,14 @@ Resolution, frame count, and other generation settings depend on the model.
 | `ct_runtime_vllm_backend` | `core` | `core` or `omni` |
 | `ct_runtime_vllm_audio` | `false` | Add audio dependencies through `vllm[audio]` |
 | `ct_runtime_vllm_pip_state` | `present` | Set to `latest` to upgrade when rerunning the role |
-| `ct_runtime_vllm_version` | Empty string | Pin vLLM; leave empty for no version pin |
-| `ct_runtime_vllm_omni_version` | Empty string | Pin Omni; leave empty for no version pin |
+| `ct_runtime_vllm_version` | `ct_runtime_vllm_release` for `present`, empty for `latest` | Set an explicit version or `""` to omit the pin |
+| `ct_runtime_vllm_omni_version` | Follows `ct_runtime_vllm_version` on Omni | Override when a different pairing is required |
 | `ct_runtime_vllm_additional_packages` | `[]` | Additional model-specific pip requirements |
+
+The new defaults can replace an existing unpinned installation. To preserve
+the previous unpinned `present` behavior set `ct_runtime_vllm_version: ""`.
+If you pin just one wheel in an existing Omni deployment, check the effective
+versions of **both** wheels before upgrading.
 
 To follow the latest releases, clear the version pins and set
 `ct_runtime_vllm_pip_state: latest`. vLLM and Omni dependencies are resolved in a
@@ -317,10 +337,10 @@ network or behind an authenticated proxy.
 
 ### Official references and validation scope
 
-- [vLLM supported models](https://github.com/vllm-project/vllm/blob/9226d6e59cd12ddd9a80b7d5ed37b16e186d29c6/docs/models/supported_models.md)
-- [STT / diarized_json](https://github.com/vllm-project/vllm/blob/9226d6e59cd12ddd9a80b7d5ed37b16e186d29c6/docs/serving/online_serving/speech_to_text.md)
-- [Omni installation](https://github.com/vllm-project/vllm-omni/blob/c4b31f0c56ab1f4e33f286c5d1c72268b8cf35a5/docs/getting_started/installation/gpu/cuda.inc.md)
-- [Omni video API](https://github.com/vllm-project/vllm-omni/blob/c4b31f0c56ab1f4e33f286c5d1c72268b8cf35a5/docs/user_guide/examples/online_serving/text_to_video.md)
+- [vLLM supported models](https://github.com/vllm-project/vllm/blob/v0.36.0/docs/models/supported_models.md)
+- [STT / diarized_json](https://github.com/vllm-project/vllm/blob/v0.36.0/docs/serving/online_serving/speech_to_text.md)
+- [Omni installation](https://github.com/vllm-project/vllm-omni/blob/v0.34.0/docs/getting_started/installation/gpu/cuda.inc.md)
+- [Omni video API](https://github.com/vllm-project/vllm-omni/blob/v0.34.0/docs/user_guide/examples/online_serving/text_to_video.md)
 
 Local validation covers configuration, templates, and Ansible syntax. GPU model
 loading, recognition accuracy, and image/video generation have not been tested

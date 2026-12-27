@@ -10,7 +10,7 @@
   register: ct_runtime_sdcpp_readiness
   until:
     - ct_runtime_sdcpp_readiness.status | default(0) == 200
-    - (ct_runtime_sdcpp_readiness.json | default({})).get('state', '') == 'ready'
+    - (ct_runtime_sdcpp_readiness.json | default({})).get('state', '') in ['configured', 'ready']
   retries: "{{ ct_runtime_sdcpp_readiness_retries }}"
   delay: "{{ ct_runtime_sdcpp_readiness_delay }}"
   changed_when: false

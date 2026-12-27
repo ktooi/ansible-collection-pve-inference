@@ -1,4 +1,5 @@
 ---
+ct_runtime_sdcpp_release_revision: 75c49f8551fd1c9fb2b7747a78311a138a7e29e6
 # Upstream spells some encoder options with underscores; do not normalize blindly.
 ct_runtime_sdcpp_component_flags:
   model: --model

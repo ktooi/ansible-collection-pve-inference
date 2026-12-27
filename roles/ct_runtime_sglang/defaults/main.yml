@@ -14,4 +14,7 @@ ct_runtime_sglang_dtype: "{{ ct_runtime_launcher_dtype | default('auto') }}"
 ct_runtime_sglang_enable_mtp: false
 ct_runtime_sglang_mtp_num_draft_tokens: 3
 ct_runtime_sglang_extra_args: "{{ ct_runtime_launcher_extra_args | default('') }}"
-ct_runtime_sglang_version: ""
+ct_runtime_sglang_version: "1.0.1"
+ct_runtime_sglang_tokenizer_path: ""
+ct_runtime_sglang_tool_call_parser: "{{ ct_runtime_launcher_tool_call_parser | default('') }}"
+ct_runtime_sglang_reasoning_parser: "{{ ct_runtime_launcher_reasoning_parser | default('') }}"

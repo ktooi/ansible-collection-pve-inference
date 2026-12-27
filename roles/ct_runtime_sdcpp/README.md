@@ -72,7 +72,7 @@ All variable names below have the `ct_runtime_sdcpp_` prefix.
 | Suffix | Default | Contract |
 | --- | --- | --- |
 | `repository` | `https://github.com/leejet/stable-diffusion.cpp.git` | Git source URL/path; use trusted source |
-| `revision` | `fc350be2ceeeb859bcc201ac435591ed7d46821d` | Full lowercase 40-character commit SHA; moving branches/tags are rejected |
+| `revision` | `75c49f8551fd1c9fb2b7747a78311a138a7e29e6` | Full lowercase 40-character commit SHA; moving branches/tags are rejected |
 | `cuda` | `true` | Build CUDA; `false` selects the CPU build path |
 | `cuda_home` | `/usr/local/cuda` | Provisioned guest/toolkit root |
 | `nvcc` | `<cuda_home>/bin/nvcc` | Executable compiler path |
@@ -176,9 +176,12 @@ and `control_net`. The mapping preserves upstream options such as `--clip_l` and
 | `split_mode` | `layer` | Native layer/row or per-module specification |
 | `max_vram` | `""` | Optional native per-device managed-memory budget string |
 | `auto_fit` | `true` | Native automatic placement switch |
+| `eager_load` | Enabled on the bundled revision | Preload startup weights before opening the listener. Defaults off on custom revisions for compatibility. |
+| `weight_residency_ttl` | `null` | Idle seconds before releasing cached RAM and VRAM. Omit for the server default (-1, disabled). Zero releases immediately when idle. The next job reloads the components. |
+| `max_generation_pixels` | `null` | Optional limit per image or video frame, including hires. Accepts 4,096 through 67,108,864 pixels. The new server defaults to 33,554,432. |
 | `extra_args` | `[]` | List of individual argv strings; no shell evaluation |
 | `min_cuda_devices` | `1` | Minimum CUDA devices visible to the service account |
-| `check_ready` | `true` | Wait for a loaded model, not merely a live TCP listener |
+| `check_ready` | `true` | Require the native model status endpoint to report a configured model |
 | `readiness_host` | Listener host; loopback for wildcard listeners | Host used by the guest-side HTTP probe |
 | `readiness_url` | `http://<host>:<port>/sdcpp/v1/models/status` | Native status endpoint |
 | `readiness_retries` / `readiness_delay` / `readiness_timeout` | `120` / `5` / `10` | Retry count, delay and per-request timeout in seconds |
@@ -194,9 +197,11 @@ model components and listener/backend/split/memory/auto-fit options; information
 The role intentionally has no common LLM context/KV-cache/TP translation layer.
 
 After changes, the service is restarted and native readiness must return HTTP 200
-with JSON `state: ready`. `empty`, `loading`, an error state or a port-only response
-does not pass. This proves the model context loaded, not that generation/editing
-works. Disabling `check_ready` skips that assurance and must not be recorded as
+with JSON state `configured` or legacy `ready`. The shared watchdog accepts both.
+The new server supports lazy loading. The pinned profile adds `--eager-load`
+to keep the startup load check before the listener opens. With eager loading
+disabled, the first generation can still fail while loading weights. Test a
+real generation after deployment. Disabling `check_ready` does not count as
 deployment acceptance. Only one CLI-preloaded model service is managed by an
 invocation; catalog-only operation and model lifecycle orchestration are outside
 this initial role.
@@ -215,10 +220,10 @@ checks pass, the design and OS/GPU support remain provisional.
 
 ## Upstream contracts reviewed
 
-- [Pinned CMake options](https://github.com/leejet/stable-diffusion.cpp/blob/fc350be2ceeeb859bcc201ac435591ed7d46821d/CMakeLists.txt)
-- [Server build options](https://github.com/leejet/stable-diffusion.cpp/blob/fc350be2ceeeb859bcc201ac435591ed7d46821d/examples/server/CMakeLists.txt)
-- [Native backend placement](https://github.com/leejet/stable-diffusion.cpp/blob/fc350be2ceeeb859bcc201ac435591ed7d46821d/docs/backend.md)
-- [Native model-status API](https://github.com/leejet/stable-diffusion.cpp/blob/fc350be2ceeeb859bcc201ac435591ed7d46821d/examples/server/api.md)
+- [Pinned CMake options](https://github.com/leejet/stable-diffusion.cpp/blob/75c49f8551fd1c9fb2b7747a78311a138a7e29e6/CMakeLists.txt)
+- [Server build options](https://github.com/leejet/stable-diffusion.cpp/blob/75c49f8551fd1c9fb2b7747a78311a138a7e29e6/examples/server/CMakeLists.txt)
+- [Native backend placement](https://github.com/leejet/stable-diffusion.cpp/blob/75c49f8551fd1c9fb2b7747a78311a138a7e29e6/docs/guides/backend.md)
+- [Native model-status API](https://github.com/leejet/stable-diffusion.cpp/blob/75c49f8551fd1c9fb2b7747a78311a138a7e29e6/examples/server/api.md)
 - [CMake build parallelism](https://cmake.org/cmake/help/latest/manual/cmake.1.html#build-a-project)
 - [GNU nproc semantics](https://www.gnu.org/software/coreutils/manual/html_node/nproc-invocation.html)
 - [Coreutils 9.8 CPU-quota support](https://github.com/coreutils/coreutils/blob/v9.8/NEWS)
