@@ -1,7 +1,7 @@
 ---
 ct_runtime_chonkcpp_packages: [acl, sudo, python3, ca-certificates, tar, gzip, util-linux, libgomp1, libstdc++6]
-ct_runtime_chonkcpp_bundle: chonk-v2.0.1-linux-x64-cuda
-ct_runtime_chonkcpp_archive_sha256: 9775dd7f1d2b7af2707d4868064ab1e8495d44d0c36b669f3f624ee82aeb58bb
+ct_runtime_chonkcpp_bundle: chonk-v2.4.2-linux-x64-cuda
+ct_runtime_chonkcpp_archive_sha256: 3ed3ad8222a93c0b13077067c04896c582f273082c4a28708184c351de9472a1
 ct_runtime_chonkcpp_release: "{{ ct_runtime_chonkcpp_install_dir }}/{{ ct_runtime_chonkcpp_bundle }}"
 ct_runtime_chonkcpp_library_path: "{{ ct_runtime_chonkcpp_release }}/bin:{{ ct_runtime_chonkcpp_driver_library_path }}"
 ct_runtime_chonkcpp_files: "{{ [ct_runtime_chonkcpp_model] + ([ct_runtime_chonkcpp_draft] if ct_runtime_chonkcpp_mtp else []) }}"

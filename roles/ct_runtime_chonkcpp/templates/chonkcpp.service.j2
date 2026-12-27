@@ -13,6 +13,7 @@ Type=simple
 User={{ ct_runtime_chonkcpp_user }}
 Group={{ ct_runtime_chonkcpp_group }}
 WorkingDirectory={{ ct_runtime_chonkcpp_home }}
+Environment="CUDA_DEVICE_ORDER=PCI_BUS_ID"
 Environment="LD_LIBRARY_PATH={{ ct_runtime_chonkcpp_library_path }}"
 Environment="LLAMA_ARG_ALIAS={{ ct_runtime_chonkcpp_served_model_name }}"
 {% if ct_runtime_chonkcpp_api_key %}

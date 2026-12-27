@@ -31,6 +31,7 @@ def artifact(name, data):
 def bundle():
     files = {
         "bin/llama-server": b"""#!/bin/sh
+[ "$CUDA_DEVICE_ORDER" = PCI_BUS_ID ] || exit 2
 [ "$1" = --list-devices ] && [ "$CUDA_VISIBLE_DEVICES" = 2 ] || exit 2
 echo '  CUDA0: fixture'
 """,
@@ -177,6 +178,9 @@ class ChonkTests(unittest.TestCase):
         self.assertIn("/mtp.gguf", self.calls)
         self.assertIn("/v1/chat/completions", self.calls)
         unit = self.unit.read_text()
+        self.assertIn("CUDA_DEVICE_ORDER=PCI_BUS_ID", unit)
+        self.assertIn(str(self.root / "opt" / BUNDLE / "chonk_launch.py"), unit)
+        self.assertIn("--gpu-index 2", unit)
         self.assertIn("--draft " + str(self.model / "mtp.gguf"), unit)
         self.assertIn("--ctx 524288 --n-parallel 1", unit)
         self.assertIn("LLAMA_ARG_ALIAS=nemochonk-nano", unit)
