@@ -1,0 +1,27 @@
+---
+- name: Check the compiled Qwen4 shape before transferring weights
+  ansible.builtin.command:
+    argv: ["{{ ct_runtime_strata_executable }}", --geometry]
+  changed_when: false
+  register: ct_runtime_strata_geometry
+
+- name: Require the Qwen4 35B engine
+  ansible.builtin.assert:
+    that: ct_runtime_strata_geometry.stdout | trim == 'q4_lite'
+    fail_msg: >-
+      Expected q4_lite from {{ ct_runtime_strata_executable }} --geometry,
+      got {{ ct_runtime_strata_geometry.stdout | trim }}. Build strata with -DSTRATA_GEOMETRY=q4_lite.
+
+- name: Install the release's pinned server and conversion dependencies in an isolated environment
+  ansible.builtin.pip:
+    requirements: "{{ ct_runtime_strata_terminal }}/requirements.txt"
+    virtualenv: "{{ ct_runtime_strata_venv }}"
+    virtualenv_command: python3 -m venv
+    extra_args: "--only-binary=:all: --disable-pip-version-check"
+  notify: Restart Strata
+
+- name: Check the Python entry points before transferring weights
+  ansible.builtin.command:
+    argv: ["{{ ct_runtime_strata_venv }}/bin/python", "{{ ct_runtime_strata_terminal }}/{{ item }}", --help]
+  loop: [tools/qwen4_direct.py, serve/server.py]
+  changed_when: false

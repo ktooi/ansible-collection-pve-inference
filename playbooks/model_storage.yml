@@ -1,0 +1,30 @@
+---
+- name: Attach shared NFS model storage to an existing inference CT
+  hosts: pve_hosts
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    ct_instance_model_target: "{{ (ct_model_nfs | ktooi.pve_inference.model_nfs_config).path }}"
+    model_nfs_path: "{{ ct_instance_model_host_path }}"
+    model_nfs_src: "{{ (ct_model_nfs | ktooi.pve_inference.model_nfs_config).src }}"
+    model_nfs_read_only: "{{ (ct_model_nfs | ktooi.pve_inference.model_nfs_config).read_only }}"
+    model_nfs_version: "{{ (ct_model_nfs | ktooi.pve_inference.model_nfs_config).version }}"
+  tasks:
+    - name: Require the declared bind on exactly one PVE owner node
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - ct_model_nfs is defined
+          - >-
+            (ct_model_nfs | ktooi.pve_inference.model_nfs_config) ==
+            dict(src=model_nfs_src, path=ct_instance_model_target, read_only=model_nfs_read_only,
+                 version=model_nfs_version, mount_in_ct=false)
+        fail_msg: >-
+          Limit this play to the CT owner node. Use ct_model_nfs without low-level overrides.
+          For direct CT mounts run only the runtime playbook.
+
+    - name: Configure the NFS bind without changing CT power state
+      ansible.builtin.include_role:
+        name: ktooi.pve_inference.ct_instance
+        tasks_from: model_nfs

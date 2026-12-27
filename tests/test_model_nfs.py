@@ -166,9 +166,9 @@ esac
                           ct_instance_model_vmid=9001, ct_instance_model_slot="mp1", ct_instance_model_host_path=HOST,
                           ct_runtime_chonkcpp_model_mount=CT, ct_runtime_chonkcpp_nfs_src=SRC)
 
-            def play(success=True):
+            def play(success=True, book="chonkcpp_storage.yml"):
                 result = subprocess.run(
-                    ["ansible-playbook", "-i", str(inventory), str(ROOT / "playbooks/chonkcpp_storage.yml"),
+                    ["ansible-playbook", "-i", str(inventory), str(ROOT / "playbooks" / book),
                      "-e", json.dumps(values)], timeout=60, text=True, capture_output=True,
                     env=dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", ANSIBLE_HOME=str(root / "ansible"),
                              ANSIBLE_COLLECTIONS_PATH=str(root / "collections"), ANSIBLE_NOCOLOR="1"))
@@ -191,3 +191,11 @@ esac
             self.assertIn(f"-M {CT} -S {SRC}", (root / "checked").read_text())
             values["ct_runtime_chonkcpp_nfs_mount_in_ct"] = True
             self.assertIn("For direct CT mounts", play(False))
+
+            # The common play must recognize the same binding without any chonk.cpp variables.
+            values = {k: v for k, v in values.items() if not k.startswith("ct_runtime_chonkcpp_")}
+            values["ct_model_nfs"] = dict(src=SRC, path=CT)
+            self.assertIn("changed=0", play(book="model_storage.yml"))
+            values["ct_instance_model_target"] = "/mnt/other"
+            self.assertIn("without low-level overrides", play(False, "model_storage.yml"))
+            self.assertEqual(config.read_text().count("mp1:"), 1)

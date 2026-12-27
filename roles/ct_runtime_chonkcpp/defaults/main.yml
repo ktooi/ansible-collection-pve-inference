@@ -10,16 +10,16 @@ ct_runtime_chonkcpp_archive_url: https://github.com/V3sr/chonk.cpp/releases/down
 ct_runtime_chonkcpp_driver_library_path: /usr/local/nvidia/lib64:/usr/local/nvidia/lib
 
 # Existing inventories continue to opt into model downloads by setting a mirror URL.
-ct_runtime_chonkcpp_model_mount: /mnt/models
+ct_runtime_chonkcpp_model_mount: "{{ ct_model_nfs.path | default('/mnt/models') }}"
 ct_runtime_chonkcpp_model_dir: "{{ ct_runtime_chonkcpp_model_mount }}/NemoChonk-Nano-95B-A7B-chonk-GGUF"
 ct_runtime_chonkcpp_mirror_url: ""
 ct_runtime_chonkcpp_download_models: "{{ ct_runtime_chonkcpp_mirror_url | length > 0 }}"
 ct_runtime_chonkcpp_verify_model_hash: true
 # Set this even for a PVE bind mount so the guest can verify the backing export.
-ct_runtime_chonkcpp_nfs_src: ""
-ct_runtime_chonkcpp_nfs_mount_in_ct: false
-ct_runtime_chonkcpp_nfs_read_only: true
-ct_runtime_chonkcpp_nfs_version: "4.1"
+ct_runtime_chonkcpp_nfs_src: "{{ ct_model_nfs.src | default('') }}"
+ct_runtime_chonkcpp_nfs_mount_in_ct: "{{ ct_model_nfs.mount_in_ct | default(false) }}"
+ct_runtime_chonkcpp_nfs_read_only: "{{ ct_model_nfs.read_only | default(true) }}"
+ct_runtime_chonkcpp_nfs_version: "{{ ct_model_nfs.version | default('4.1') }}"
 ct_runtime_chonkcpp_storage_reserve_gib: 5
 ct_runtime_chonkcpp_download_timeout: 600
 # V3sr community conversions published in the v2.0.1 README.

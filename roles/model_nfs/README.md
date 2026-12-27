@@ -1,5 +1,13 @@
 # model_nfs
 
+For runtime deployments use the [common `ct_model_nfs` example](../../examples/model-nfs/README.md).
+The `runtime` task entry point checks a PVE bind by default. With
+`mount_in_ct: true` it invokes the client tasks below. Use the same mapping
+with `playbooks/model_storage.yml` to attach a PVE bind. Avoid mixing the
+runtime mapping with lower-level `model_nfs_*` extra vars.
+
+## Standalone NFS client
+
 Mount an existing export on a Debian-family NFS client with systemd. Use this
 role as root on the PVE node or inside a guest already permitted to mount NFS.
 The client needs Python 3 and util-linux. The controller needs

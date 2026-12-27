@@ -1,0 +1,109 @@
+---
+- name: Validate Strata declarations
+  ansible.builtin.import_tasks: settings.yml
+
+- name: Prepare shared NFS model storage when configured
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.model_nfs
+    tasks_from: runtime
+  when: ct_model_nfs is defined
+
+- name: Explain Strata check mode
+  ansible.builtin.debug:
+    msg: Check mode validates declarations only. The mount, files, CUDA devices, build and API require a deployment.
+  when: ansible_check_mode
+
+- name: Deploy native Strata
+  when: not ansible_check_mode
+  block:
+    - name: Validate local storage before changing the CT
+      ansible.builtin.include_tasks: storage.yml
+      when: ct_model_nfs is not defined
+
+    - name: Prepare the service account and native tools
+      vars:
+        ct_runtime_common_user: "{{ ct_runtime_strata_user }}"
+        ct_runtime_common_group: "{{ ct_runtime_strata_group }}"
+        ct_runtime_common_home: "{{ ct_runtime_strata_home }}"
+        ct_runtime_common_directories: ["{{ ct_runtime_strata_home }}"]
+        ct_runtime_common_create_venv: false
+        ct_runtime_common_packages: >-
+          {{ (ct_runtime_strata_packages + ct_runtime_strata_profile.packages +
+              ([] if ct_runtime_strata_binary else ct_runtime_strata_build_packages)) | unique }}
+      block:
+        - name: Guard against unrelated common role extra vars
+          ansible.builtin.assert:
+            that:
+              - ct_runtime_common_user == ct_runtime_strata_user
+              - ct_runtime_common_group == ct_runtime_strata_group
+              - ct_runtime_common_home == ct_runtime_strata_home
+              - ct_runtime_common_directories == [ct_runtime_strata_home]
+              - ct_runtime_common_create_venv is false
+            fail_msg: Set Strata accounts and paths with ct_runtime_strata_* variables.
+
+        - name: Install packages and create the Strata account
+          ansible.builtin.include_role:
+            name: ktooi.pve_inference.ct_runtime_common
+
+    - name: Grant requested GPU groups
+      ansible.builtin.user:
+        name: "{{ ct_runtime_strata_user }}"
+        groups: "{{ ct_runtime_strata_supplementary_groups }}"
+        append: true
+      when: ct_runtime_strata_supplementary_groups | length > 0
+      notify: Restart Strata
+
+    - name: Prepare native Strata as the service account
+      become: true
+      become_user: "{{ ct_runtime_strata_user }}"
+      environment:
+        PYTHONDONTWRITEBYTECODE: "1"
+        LD_LIBRARY_PATH: "{{ ct_runtime_strata_ld_library_path }}"
+      block:
+        - name: Inspect the shared snapshot as the service user for root-squashed exports
+          ansible.builtin.include_tasks: storage.yml
+          when: ct_model_nfs is defined
+
+        - name: Check CUDA device access and virtual memory support
+          # Match the PCI bus ordering that the Qwen4 server uses to select CUDA_VISIBLE_DEVICES.
+          environment: "{{ {'CUDA_DEVICE_ORDER': 'PCI_BUS_ID'} if ct_runtime_strata_model_family == 'qwen4' else {} }}"
+          ansible.builtin.command:
+            argv: "{{ ['python3', '-I', '-'] + (ct_runtime_strata_gpu_ids | map('string') | list) }}"
+            stdin: "{{ lookup('ansible.builtin.file', 'check_cuda.py') }}"
+          changed_when: false
+
+        - name: Build or verify the selected Strata engine
+          ansible.builtin.import_tasks: build.yml
+          when: not ct_runtime_strata_binary or ct_runtime_strata_model_family == 'qwen4'
+
+        - name: Prepare the Qwen4 Python server and GGUF tools
+          ansible.builtin.import_tasks: qwen4_runtime.yml
+          when: ct_runtime_strata_model_family == 'qwen4'
+
+        - name: Identify the native server before any model downloads
+          when: ct_runtime_strata_model_family == 'nemochonk'
+          ansible.builtin.command:
+            argv: ["{{ ct_runtime_strata_executable }}", --help]
+          changed_when: false
+          failed_when: false
+          register: ct_runtime_strata_help
+
+        - name: Require the native HTTP engine with safetensors support
+          when: ct_runtime_strata_model_family == 'nemochonk'
+          vars:
+            ct_runtime_strata_usage: "{{ ct_runtime_strata_help.stdout | default('') ~ ct_runtime_strata_help.stderr | default('') }}"
+          ansible.builtin.assert:
+            that:
+              - ct_runtime_strata_help.rc | default(1) == 0
+              - "'safetensors' in ct_runtime_strata_usage"
+              - "'--served-model-name' in ct_runtime_strata_usage"
+              - "'--kv-init' in ct_runtime_strata_usage"
+            fail_msg: >-
+              {{ ct_runtime_strata_executable }} must be the native strata-nemochonk CMake target.
+              Check CUDA libraries or unset ct_runtime_strata_binary to build it. Pack-only ncx cannot load this snapshot.
+
+    - name: Install and inspect the selected model
+      ansible.builtin.import_tasks: model.yml
+
+    - name: Start Strata and verify the OpenAI endpoint
+      ansible.builtin.import_tasks: service.yml

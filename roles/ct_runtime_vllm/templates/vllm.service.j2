@@ -1,3 +1,6 @@
+{% if ct_model_nfs is defined %}
+{{ ct_model_nfs | ktooi.pve_inference.model_nfs_unit }}
+{% endif %}
 [Unit]
 Description=vLLM OpenAI-compatible API server
 After=network-online.target

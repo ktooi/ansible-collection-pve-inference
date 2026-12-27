@@ -1,0 +1,83 @@
+---
+- name: Install the Strata systemd service
+  ansible.builtin.template:
+    src: strata.service.j2
+    dest: "/etc/systemd/system/{{ ct_runtime_strata_service_name }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart Strata
+
+- name: Apply Strata changes before probing the API
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Strata
+  ansible.builtin.systemd_service:
+    name: "{{ ct_runtime_strata_service_name }}"
+    enabled: true
+    state: started
+
+- name: Wait for the Strata HTTP server and a loaded model
+  ansible.builtin.uri:
+    url: "{{ ct_runtime_strata_api }}/health"
+    use_proxy: false
+    timeout: 5
+  register: ct_runtime_strata_health
+  until: >-
+    ct_runtime_strata_health.status | default(-1) == 200 and
+    (ct_runtime_strata_model_family != 'qwen4' or ct_runtime_strata_health.json.loaded | default(false) is true)
+  retries: "{{ ct_runtime_strata_readiness_retries }}"
+  delay: "{{ ct_runtime_strata_readiness_delay }}"
+
+- name: Check the active model
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_strata_health.json.status == 'ok'
+      - ct_runtime_strata_health.json.model == ct_runtime_strata_served_model_name
+
+- name: Check the Qwen4 family and context
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_strata_health.json.service == 'strata'
+      - ct_runtime_strata_health.json.family == 'qwen4'
+      - ct_runtime_strata_health.json.max_context == ct_runtime_strata_context
+  when: ct_runtime_strata_model_family == 'qwen4'
+
+- name: Check the Nano context, GPU count and MTP status
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_strata_health.json.arch == 'nemochonk'
+      - ct_runtime_strata_health.json.max_ctx == ct_runtime_strata_context
+      - ct_runtime_strata_health.json.gpus == ct_runtime_strata_gpu_ids | length
+      - ct_runtime_strata_health.json.mtp == ct_runtime_strata_mtp
+  when: ct_runtime_strata_model_family == 'nemochonk'
+
+- name: Verify the OpenAI model ID
+  ansible.builtin.uri:
+    url: "{{ ct_runtime_strata_api }}/v1/models"
+    use_proxy: false
+    timeout: 10
+  register: ct_runtime_strata_models
+  failed_when: >-
+    ct_runtime_strata_models.status != 200 or
+    ct_runtime_strata_served_model_name not in (ct_runtime_strata_models.json.data | default([]) | map(attribute='id') | list)
+
+- name: Optionally exercise a short chat completion
+  ansible.builtin.uri:
+    url: "{{ ct_runtime_strata_api }}/v1/chat/completions"
+    method: POST
+    body_format: json
+    body:
+      model: "{{ ct_runtime_strata_served_model_name }}"
+      messages: [{role: user, content: "Reply with OK only."}]
+      reasoning_effort: "{{ 'off' if ct_runtime_strata_model_family == 'qwen4' else 'none' }}"
+      temperature: 0
+      max_tokens: 32
+      stream: false
+    use_proxy: false
+    timeout: 120
+  register: ct_runtime_strata_chat
+  failed_when: >-
+    ct_runtime_strata_chat.status != 200 or
+    not (ct_runtime_strata_chat.json.choices[0].message.content | default('', true) | trim)
+  when: ct_runtime_strata_test_generation

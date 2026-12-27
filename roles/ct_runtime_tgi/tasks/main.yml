@@ -2,6 +2,12 @@
 - name: Load OS/distribution specific variables
   ansible.builtin.import_tasks: variables.yml
 
+- name: Prepare shared NFS model storage when configured
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.model_nfs
+    tasks_from: runtime
+  when: ct_model_nfs is defined
+
 - name: Install TGI launcher package(s)
   ansible.builtin.pip:
     name: "{{ ct_runtime_tgi_packages }}"
@@ -26,6 +32,10 @@
   notify:
     - Reload systemd
     - Restart tgi
+
+- name: Apply the NFS startup guard before starting the runtime
+  ansible.builtin.meta: flush_handlers
+  when: ct_model_nfs is defined
 
 - name: Enable and start TGI service
   ansible.builtin.service:

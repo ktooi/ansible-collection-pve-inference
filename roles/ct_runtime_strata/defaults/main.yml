@@ -1,0 +1,43 @@
+---
+# The family selects a compatible engine, model manifest and HTTP server.
+ct_runtime_strata_model_family: nemochonk
+# Use custom for a compatible Qwen4 GGUF supplied through inventory.
+ct_runtime_strata_model_profile: pinned
+ct_runtime_strata_model_files: []
+ct_runtime_strata_model_format: "{{ ct_runtime_strata_profile.format }}"
+# Empty builds the native CMake target. Qwen4 also uses the pinned Python server.
+ct_runtime_strata_binary: ""
+ct_runtime_strata_cuda_home: /usr/local/cuda
+ct_runtime_strata_cuda_arch: "86"
+ct_runtime_strata_build_jobs: 2
+ct_runtime_strata_ld_library_path: "{{ ct_runtime_strata_cuda_home }}/lib64:/usr/local/nvidia/lib64:/usr/local/nvidia/lib"
+ct_runtime_strata_user: strata
+ct_runtime_strata_group: strata
+ct_runtime_strata_home: /var/lib/strata
+ct_runtime_strata_supplementary_groups: []
+ct_runtime_strata_service_name: "strata-{{ ct_runtime_strata_model_family }}.service"
+
+# Use an existing dedicated filesystem. With no mirror, verify an already staged snapshot.
+ct_runtime_strata_model_mount: "{{ ct_model_nfs.path | default('/mnt/models') }}"
+ct_runtime_strata_model_dir: "{{ ct_runtime_strata_model_mount }}/{{ ct_runtime_strata_profile.directory }}"
+ct_runtime_strata_mirror_url: ""
+ct_runtime_strata_download_models: "{{ ct_runtime_strata_mirror_url | length > 0 }}"
+ct_runtime_strata_verify_model_hash: true
+ct_runtime_strata_download_timeout: 600
+ct_runtime_strata_storage_reserve_gib: 5
+
+ct_runtime_strata_served_model_name: "{{ ct_runtime_strata_profile.model_id }}"
+ct_runtime_strata_bind_host: 127.0.0.1
+ct_runtime_strata_port: "{{ ct_runtime_strata_profile.port }}"
+ct_runtime_strata_gpu_ids: [0, 1]
+ct_runtime_strata_vram_reserve_gib: 1.5
+ct_runtime_strata_context: 524288
+# Preserve full initial allocation unless the operator opts into incremental KV growth.
+ct_runtime_strata_kv_init: "{{ ct_runtime_strata_context }}"
+ct_runtime_strata_kv: "{{ ct_runtime_strata_profile.kv }}"
+# Qwen4 only. Stream older KV pages to host RAM for long contexts. Zero keeps all KV on GPU.
+ct_runtime_strata_kv_resident: "{{ 32768 if ct_runtime_strata_model_family == 'qwen4' and ct_runtime_strata_context >= 65536 else 0 }}"
+ct_runtime_strata_mtp: false
+ct_runtime_strata_readiness_retries: 120
+ct_runtime_strata_readiness_delay: 5
+ct_runtime_strata_test_generation: false

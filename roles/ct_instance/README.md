@@ -217,12 +217,11 @@ separate CT definitions and runtime host variables.
 
 ## NFS bind for an existing CT
 
-The separate [chonk.cpp storage play](../../playbooks/chonkcpp_storage.yml)
+The [shared model storage play](../../playbooks/model_storage.yml)
 invokes `tasks_from: model_nfs` on one PVE node. The normal CT lifecycle play
 does not run these tasks. Supply an explicit integer `ct_instance_model_vmid`,
 a free `ct_instance_model_slot` such as `mp1` and a dedicated
-`ct_instance_model_host_path` under `/mnt/`. The play maps the chonk.cpp
-storage variables to the [NFS client](../model_nfs/README.md) and guest target.
+`ct_instance_model_host_path` under `/mnt/`. The play maps [`ct_model_nfs`](../../examples/model-nfs/README.md) to the [NFS client](../model_nfs/README.md) and guest target.
 It never stops or starts the CT. Adding a new slot requires a stopped CT.
 The PVE service drop-in blocks startup when the export is missing or incorrect.
 See the [setup and removal instructions](../../examples/chonkcpp/README.md).

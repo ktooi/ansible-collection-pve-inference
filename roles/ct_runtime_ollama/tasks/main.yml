@@ -2,6 +2,28 @@
 - name: Load OS/distribution specific variables
   ansible.builtin.import_tasks: variables.yml
 
+- name: Require a dedicated Ollama directory and a writable mount for pulls
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_ollama_serve_models_path.startswith(ct_model_nfs.path ~ '/')
+      - "'.' not in ct_runtime_ollama_serve_models_path.split('/') and '..' not in ct_runtime_ollama_serve_models_path.split('/')"
+      - not ct_runtime_ollama_pull_model or not (ct_model_nfs.read_only | default(true))
+    fail_msg: Set ct_runtime_ollama_serve_models_path below ct_model_nfs.path and disable pulls on read-only storage.
+  when: ct_model_nfs is defined
+
+- name: Prepare shared NFS model storage when configured
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.model_nfs
+    tasks_from: runtime
+  when: ct_model_nfs is defined
+
+- name: Check the precreated Ollama directory as the service account
+  ansible.builtin.command:
+    argv: [runuser, -u, "{{ ct_runtime_ollama_user }}", --, test, "{{ item }}", "{{ ct_runtime_ollama_serve_models_path }}"]
+  loop: "{{ ['-d', '-r', '-x'] + (['-w'] if ct_runtime_ollama_pull_model else []) }}"
+  changed_when: false
+  when: ct_model_nfs is defined
+
 - name: Download Ollama binary archive
   ansible.builtin.get_url:
     url: "{{ ct_runtime_ollama_binary_url }}"
@@ -21,6 +43,7 @@
     owner: "{{ ct_runtime_ollama_user }}"
     group: "{{ ct_runtime_ollama_group }}"
     mode: "0755"
+  when: ct_model_nfs is not defined
 
 - name: Render Ollama environment file
   ansible.builtin.template:
@@ -41,6 +64,10 @@
   notify:
     - Reload systemd
     - Restart ollama
+
+- name: Apply the NFS startup guard before starting the runtime
+  ansible.builtin.meta: flush_handlers
+  when: ct_model_nfs is defined
 
 - name: Enable and start Ollama service
   ansible.builtin.service:

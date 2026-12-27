@@ -64,7 +64,7 @@
           matching this CT, export and path.
           {% endif %}
           For a confirmed LXC denial use ct_instance_allow_nfs_mount: true on a privileged CT
-          and restart it via PVE, or use a PVE bind mount (chonkcpp_storage.yml).
+          and restart it via PVE, or use a PVE bind mount (model_storage.yml).
 
 - name: Reload generated mount dependencies after fstab changes
   ansible.builtin.systemd_service:

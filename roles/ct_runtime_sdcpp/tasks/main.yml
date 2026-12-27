@@ -5,6 +5,12 @@
 - name: Validate sd.cpp settings
   ansible.builtin.import_tasks: settings.yml
 
+- name: Prepare shared NFS model storage when configured
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.model_nfs
+    tasks_from: runtime
+  when: ct_model_nfs is defined
+
 - name: Explain sd.cpp check-mode coverage
   ansible.builtin.debug:
     msg: >-
