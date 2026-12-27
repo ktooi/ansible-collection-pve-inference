@@ -38,6 +38,13 @@
     mode: '0644'
   notify: Restart chonk.cpp
 
+- name: Configure shared runtime supervision
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.ct_runtime_supervision
+  vars:
+    ct_runtime_supervision_target: "{{ ct_runtime_chonkcpp_supervision }}"
+  when: ct_runtime_supervision is defined
+
 - name: Apply chonk.cpp changes before health checks
   ansible.builtin.meta: flush_handlers
 

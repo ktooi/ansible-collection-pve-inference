@@ -7,15 +7,6 @@
     group: root
     mode: '0755'
 
-- name: Install the CUDA startup probe outside the writable build directory
-  ansible.builtin.copy:
-    src: check_cuda.py
-    dest: "{{ ct_runtime_strata_service_dir }}/check_cuda.py"
-    owner: root
-    group: root
-    mode: '0644'
-  notify: Restart Strata
-
 - name: Install the API key for systemd without putting it on the command line
   ansible.builtin.copy:
     content: "STRATA_API_KEY={{ ct_runtime_strata_api_key }}\n"

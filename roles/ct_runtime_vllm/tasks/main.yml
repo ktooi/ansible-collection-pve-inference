@@ -3,6 +3,14 @@
 - name: Load OS/distribution specific variables
   ansible.builtin.import_tasks: variables.yml
 
+- name: Validate shared runtime supervision
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.ct_runtime_supervision
+    tasks_from: validate
+  vars:
+    ct_runtime_supervision_target: "{{ ct_runtime_vllm_supervision }}"
+  when: ct_runtime_supervision is defined
+
 - name: Prepare shared NFS model storage when configured
   ansible.builtin.include_role:
     name: ktooi.pve_inference.model_nfs
@@ -989,9 +997,16 @@
     - Reload systemd
     - Restart vllm
 
-- name: Apply the NFS startup guard before starting the runtime
+- name: Configure shared runtime supervision
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.ct_runtime_supervision
+  vars:
+    ct_runtime_supervision_target: "{{ ct_runtime_vllm_supervision }}"
+  when: ct_runtime_supervision is defined
+
+- name: Apply the startup guards before starting the runtime
   ansible.builtin.meta: flush_handlers
-  when: ct_model_nfs is defined
+  when: ct_model_nfs is defined or ct_runtime_supervision is defined
 
 # Purpose: Enable and start vLLM service を行い、vLLM ランタイムの前提条件・設定整合性を段階的に満たす。
 - name: Enable and start vLLM service

@@ -1,0 +1,23 @@
+---
+- name: Validate the requested runtime supervision policy
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Configure supervision for the selected service
+  when: not ansible_check_mode
+  block:
+    - name: Create a root-owned service-specific location for the probes
+      ansible.builtin.file:
+        path: "{{ ct_runtime_supervision_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      when:
+        - ct_runtime_supervision_target.directory is not defined
+        - ct_runtime_supervision_gpu or ct_runtime_supervision_policy.watchdog_enabled
+
+    - name: Configure startup probes and restart limits
+      ansible.builtin.import_tasks: startup.yml
+
+    - name: Configure periodic health checks
+      ansible.builtin.import_tasks: watchdog.yml

@@ -33,3 +33,12 @@ ct_runtime_sdcpp_cmake_required:
   SD_SYCL: "OFF"
   SD_MUSA: "OFF"
   GGML_BACKEND_DL: "OFF"
+
+ct_runtime_sdcpp_supervision:
+  profile: sdcpp
+  service: "{{ ct_runtime_sdcpp_service_name }}"
+  host: "{{ ct_runtime_sdcpp_bind_host }}"
+  port: "{{ ct_runtime_sdcpp_port }}"
+  cuda: "{{ ct_runtime_sdcpp_cuda and ct_runtime_sdcpp_backend | lower != 'cpu' }}"
+  count: "{{ ct_runtime_sdcpp_min_cuda_devices | int }}"
+  ids: "{{ ct_runtime_sdcpp_backend | lower | regex_findall('cuda([0-9]+)') | map('int') | list }}"

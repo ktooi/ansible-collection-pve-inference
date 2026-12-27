@@ -106,22 +106,15 @@
     fail_msg: Use int8 or fp16 for Qwen4 and omit the Nano kv_init and MTP options.
   when: ct_runtime_strata_model_family == 'qwen4'
 
-- name: Validate Strata startup, logging and watchdog policy
+- name: Validate Strata service restart and logging policy
   ansible.builtin.assert:
     that:
-      - ct_runtime_strata_gpu_wait_timeout is integer and ct_runtime_strata_gpu_wait_timeout >= 0
-      - ct_runtime_strata_gpu_wait_interval is integer and ct_runtime_strata_gpu_wait_interval > 0
       - ct_runtime_strata_restart in ['no', 'on-failure', 'always']
       - ct_runtime_strata_restart_sec is integer and ct_runtime_strata_restart_sec > 0
       - ct_runtime_strata_start_limit_interval_sec is integer and ct_runtime_strata_start_limit_interval_sec >= 0
       - ct_runtime_strata_start_limit_burst is integer and ct_runtime_strata_start_limit_burst > 0
       - ct_runtime_strata_engine_log_enabled is boolean
-      - ct_runtime_strata_watchdog_enabled is boolean
-      - ct_runtime_strata_watchdog_interval is integer and ct_runtime_strata_watchdog_interval > 0
-      - ct_runtime_strata_watchdog_timeout is integer and ct_runtime_strata_watchdog_timeout > 0
-      - ct_runtime_strata_watchdog_failure_threshold is integer and ct_runtime_strata_watchdog_failure_threshold > 0
-      - ct_runtime_strata_watchdog_startup_grace_period is integer and ct_runtime_strata_watchdog_startup_grace_period >= 0
-    fail_msg: Use valid systemd restart settings, integer intervals and boolean logging and watchdog switches.
+    fail_msg: Use valid systemd restart settings, integer intervals and a boolean logging switch.
 
 - name: Require a single URL-safe bearer token or an empty string to disable authentication
   ansible.builtin.assert:

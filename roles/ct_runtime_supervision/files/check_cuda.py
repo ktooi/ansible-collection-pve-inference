@@ -10,6 +10,8 @@ import time
 def wait_for_gpus(timeout, interval, devices):
     # CUDA can cache initialization errors. Retry in a fresh process each time.
     command = [sys.executable, "-I", "-S", __file__, *devices]
+    if require_vmm:
+        command.append("--vmm")
     deadline = time.monotonic() + timeout
     while True:
         remaining = deadline - time.monotonic()
@@ -25,6 +27,10 @@ def wait_for_gpus(timeout, interval, devices):
     print(f"CUDA devices {', '.join(devices)} unavailable after {timeout}s. Check host GPUs and CT mounts.", flush=True)
     sys.exit(1)
 
+
+require_vmm = sys.argv[-1:] == ["--vmm"]
+if require_vmm:
+    sys.argv.pop()
 
 if sys.argv[1:2] == ["--wait"]:
     seconds, delay = map(int, sys.argv[2:4])
@@ -60,6 +66,8 @@ for ordinal in map(int, sys.argv[1:]):
         unavailable(f"Requested CUDA device {ordinal}, but only {count.value} visible. Check CT passthrough.")
     device = ctypes.c_int()
     check(cuda.cuDeviceGet(ctypes.byref(device), ordinal))
+    if not require_vmm:
+        continue
     supported = ctypes.c_int()
     # CU_DEVICE_ATTRIBUTE_VIRTUAL_ADDRESS_MANAGEMENT_SUPPORTED
     check(cuda.cuDeviceGetAttribute(ctypes.byref(supported), 102, device))

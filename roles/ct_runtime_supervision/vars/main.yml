@@ -1,0 +1,22 @@
+---
+ct_runtime_supervision_policy: >-
+  {{ ct_runtime_supervision_defaults
+     | combine(ct_runtime_supervision_target.defaults | default({}))
+     | combine(ct_runtime_supervision) }}
+ct_runtime_supervision_service: "{{ ct_runtime_supervision_target.service }}"
+ct_runtime_supervision_unit: "{{ ct_runtime_supervision_service | regex_replace('[.]service$', '') }}"
+ct_runtime_supervision_watchdog_unit: "{{ ct_runtime_supervision_unit }}-watchdog"
+ct_runtime_supervision_dir: "{{ ct_runtime_supervision_target.directory | default('/etc/pve-inference/' ~ ct_runtime_supervision_unit) }}"
+ct_runtime_supervision_host: >-
+  {{ {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(ct_runtime_supervision_target.host, ct_runtime_supervision_target.host) }}
+ct_runtime_supervision_gpu: "{{ ct_runtime_supervision_policy.gpu_check_enabled and ct_runtime_supervision_target.cuda }}"
+ct_runtime_supervision_devices: >-
+  {{ (ct_runtime_supervision_target.ids | default([]) +
+      range([ct_runtime_supervision_target.count | default(0), ct_runtime_supervision_policy.gpu_min_devices] | max) | list)
+     | unique | list or [0] }}
+# Preserve Muse's existing systemd limits on upgrades with the legacy timer alone.
+ct_runtime_supervision_dropin: >-
+  {{ ct_runtime_supervision_gpu or
+     (ct_runtime_supervision_policy.watchdog_enabled and
+      (ct_runtime_supervision_target.profile != 'muse' or
+       'start_limit_interval_sec' in ct_runtime_supervision or 'start_limit_burst' in ct_runtime_supervision)) }}

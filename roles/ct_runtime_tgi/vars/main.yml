@@ -1,0 +1,8 @@
+---
+
+ct_runtime_tgi_supervision:
+  profile: tgi
+  service: "{{ ct_runtime_tgi_service_name }}"
+  host: "{{ ct_runtime_tgi_bind_host }}"
+  port: "{{ ct_runtime_tgi_port }}"
+  cuda: true

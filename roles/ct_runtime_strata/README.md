@@ -354,3 +354,8 @@ journalctl -u strata-nemochonk.service -b --no-pager -n 80
 Expect `max_ctx` of 524288 and `gpus` of 2 for this profile. The health
 response and short chat test do not measure accuracy or throughput at 512K.
 Reapply unchanged to verify that no restart or download is needed.
+
+## Shared service supervision
+
+Use [`ct_runtime_supervision`](../ct_runtime_supervision/README.md) to configure
+CUDA startup checks and the worker health timer. Both features are enabled by default.

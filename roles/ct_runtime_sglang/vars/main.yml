@@ -1,0 +1,9 @@
+---
+
+ct_runtime_sglang_supervision:
+  profile: sglang
+  service: "{{ ct_runtime_sglang_service_name }}"
+  host: "{{ ct_runtime_sglang_bind_host }}"
+  port: "{{ ct_runtime_sglang_port }}"
+  cuda: true
+  count: "{{ ct_runtime_sglang_tensor_parallel_size | int }}"

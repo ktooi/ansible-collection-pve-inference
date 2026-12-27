@@ -1,0 +1,8 @@
+---
+
+ct_runtime_ollama_supervision:
+  profile: ollama
+  service: "{{ ct_runtime_ollama_service_name }}"
+  host: "{{ ct_runtime_ollama_bind_host }}"
+  port: "{{ ct_runtime_ollama_port }}"
+  cuda: true

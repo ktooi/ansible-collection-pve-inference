@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 
-FILES = Path(__file__).resolve().parents[1] / "roles/ct_runtime_strata/files"
+FILES = Path(__file__).resolve().parents[1] / "roles/ct_runtime_supervision/files"
 spec = importlib.util.spec_from_file_location("strata_watchdog", FILES / "watchdog.py")
 watchdog = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(watchdog)
@@ -55,9 +55,16 @@ ctypes.CDLL = lambda name: Driver()
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("device 3, but only 1 visible", result.stderr)
             path.with_suffix(".ready").unlink()
-            result = subprocess.run(probe + ["15", "1", "0", "3"], text=True, capture_output=True, timeout=20)
+            result = subprocess.run(probe + ["15", "1", "0", "3", "--vmm"], text=True, capture_output=True, timeout=20)
             self.assertEqual(result.returncode, 0, result)
             self.assertIn("device 3, but only 1 visible", result.stdout)
+            # Only Strata requires virtual memory management support.
+            path.write_text(path.read_text().replace("supported._obj.value = 1", "supported._obj.value = 0"))
+            for extra, success in [([], True), (["--vmm"], False)]:
+                result = subprocess.run(probe + ["0", "1", "0"] + extra, text=True, capture_output=True)
+                self.assertEqual(result.returncode == 0, success, result)
+                if not success:
+                    self.assertIn("virtual memory management", result.stderr)
             path.write_text("import ctypes, time\nctypes.CDLL = lambda name: time.sleep(30)\n" + script)
             result = subprocess.run(probe + ["1", "5", "1", "3"], text=True, capture_output=True, timeout=10)
             self.assertNotEqual(result.returncode, 0)
@@ -99,7 +106,7 @@ class WatchdogTests(unittest.TestCase):
 
     def tick(self, threshold=2, family="qwen4", server="python"):
         watchdog.check("test.service", "127.0.0.1", self.http.server_port, 5, threshold, 600,
-                       family, "model", server, self.counter)
+                       self.counter, "strata", family, "model", server)
 
     def test_unloaded_engine_and_http_503_recover_only_after_consecutive_failures(self):
         self.tick()

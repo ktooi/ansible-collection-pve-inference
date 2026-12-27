@@ -93,6 +93,9 @@ class StrataTests(unittest.TestCase):
         collection = self.root / "collections/ansible_collections/ktooi/pve_inference"
         role = collection / "roles/ct_runtime_strata"
         self.role = role
+        self.supervision = collection / "roles/ct_runtime_supervision"
+        shutil.copytree(ROOT / "roles/ct_runtime_supervision", self.supervision)
+        self.nano_dropin = self.root / "strata-nemochonk.service.d/50-pve-inference.conf"
         shutil.copytree(ROLE, role)
         (collection / "plugins").symlink_to(ROOT / "plugins")
         common = collection / "roles/ct_runtime_common/tasks"
@@ -112,7 +115,7 @@ case "$1" in
 esac
 """)
         self.engine.chmod(0o755)
-        (role / "files/check_cuda.py").write_text("import sys\nassert sys.argv[1:] == ['0', '1']\n")
+        (self.supervision / "files/check_cuda.py").write_text("import sys\nassert sys.argv[1:] == ['0', '1', '--vmm']\n")
         storage = role / "files/check_storage.py"
         storage.write_text(storage.read_text().replace("    verify_mount(mount, model)", "    assert mount.is_dir()"))
         model = role / "tasks/model.yml"
@@ -131,8 +134,8 @@ esac
         self.service_dir = self.root / "settings"
         self.log = self.root / "logs/engine.log"
         # Render and remove the real helpers and timer in this fixture's tree.
-        for kind in ["startup", "watchdog"]:
-            path = role / f"tasks/{kind}.yml"
+        for path in (role / "tasks/startup.yml", self.supervision / "tasks/startup.yml",
+                     self.supervision / "tasks/watchdog.yml"):
             content = path.read_text().replace("/etc/systemd/system/", str(self.root) + "/")
             content = content.replace("/run/", str(self.root) + "/")
             content = content.replace("/etc/logrotate.d/", str(self.root) + "/")
@@ -237,7 +240,7 @@ esac
         self.assertEqual(self.posts[0][1]["model"], "nemochonk-nano")
         unit = self.unit.read_text()
         self.assertIn("--gpus 2 --gpu-ids 0,1", unit)
-        self.assertIn("check_cuda.py --wait 120 5 0 1", unit)
+        self.assertIn("check_cuda.py --wait 120 5 0 1 --vmm", self.nano_dropin.read_text())
         self.assertIn(f"StandardError=append:{self.log}", unit)
         self.assertEqual(self.log.stat().st_mode & 0o777, 0o640)
         self.log.write_text("diagnostic")
@@ -334,8 +337,8 @@ for f in ('native_experts.txt', 'index.txt', 'dense.bin', 'tokenizer/merges.txt'
 
     def setup_qwen4(self):
         self.setup_python_server()
-        (self.role / "files/check_cuda.py").write_text(
-            "import os, sys\nassert sys.argv[1:] == ['0','1','2','3']\nassert os.getenv('CUDA_DEVICE_ORDER') == 'PCI_BUS_ID'\n")
+        (self.supervision / "files/check_cuda.py").write_text(
+            "import os, sys\nassert sys.argv[1:] == ['0','1','2','3','--vmm']\nassert os.getenv('CUDA_DEVICE_ORDER') == 'PCI_BUS_ID'\n")
         self.engine.write_text(f"""#!/bin/sh
 case "$1" in
   --version) echo 'strata {PINS["ct_runtime_strata_engine_version"]}' ;;
@@ -372,7 +375,8 @@ esac
         self.assertIn(("/v1/chat/completions", "Bearer " + self.key), self.auth)
         self.assertEqual(params["gpu"], [0, 1, 2, 3])
         self.assertEqual(params["log"], str(self.log))
-        self.assertIn("check_cuda.py --wait 120 5 0 1 2 3", self.unit.read_text())
+        dropin = self.root / "strata-qwen4.service.d/50-pve-inference.conf"
+        self.assertIn("check_cuda.py --wait 120 5 0 1 2 3 --vmm", dropin.read_text())
         self.assertEqual(params["arch"], "qwen4exp_q4_lite")
         self.assertEqual(params["layer_split"], "auto")
         args = dict(zip(params["args"][::2], params["args"][1::2]))
@@ -453,7 +457,7 @@ esac
         self.assertIn("serve/server.py", unit)
         self.assertIn("Restart=always", unit)
         self.assertIn("StartLimitBurst=5", unit)
-        self.assertIn("--wait 0 5 0 1", unit)
+        self.assertIn("--wait 0 5 0 1", self.nano_dropin.read_text())
         secret = self.service_dir / "api.env"
         self.assertIn(f"EnvironmentFile={secret}", unit)
         self.assertEqual(secret.read_text(), f"STRATA_API_KEY={self.key}\n")
@@ -486,7 +490,7 @@ esac
             self.assertIn("Require a single", output)
             self.assertNotIn("HANDOFF", output)
         self.values.update(ct_runtime_strata_api_key="", ct_runtime_strata_watchdog_failure_threshold=0)
-        self.assertIn("Validate Strata startup", self.play(False))
+        self.assertIn("Validate runtime supervision options", self.play(False))
         self.assertFalse(self.gets)
 
     def test_elastic_kv_growth(self):

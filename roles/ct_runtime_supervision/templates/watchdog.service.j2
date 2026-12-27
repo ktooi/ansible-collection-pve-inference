@@ -1,0 +1,17 @@
+{% set policy = ct_runtime_supervision_policy %}
+{% set target = ct_runtime_supervision_target %}
+[Unit]
+Description=Check worker health for {{ ct_runtime_supervision_service }}
+
+[Service]
+Type=oneshot
+RuntimeDirectory={{ ct_runtime_supervision_watchdog_unit }}
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+NoNewPrivileges=true
+TimeoutStartSec={{ policy.watchdog_timeout + 20 }}s
+ExecStart=/usr/bin/python3 -I -S {{ ct_runtime_supervision_dir }}/watchdog.py \
+    {{ ct_runtime_supervision_service }} {{ ct_runtime_supervision_host }} {{ target.port | int }} \
+    {{ policy.watchdog_timeout }} {{ policy.watchdog_failure_threshold }} {{ policy.watchdog_startup_grace_period }} \
+    {{ target.profile }}{% if target.profile == 'strata' %} {{ target.family }} {{ target.model }} {{ 'python' if target.python_server else 'native' }}{% endif %}

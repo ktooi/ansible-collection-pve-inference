@@ -1,0 +1,50 @@
+---
+- name: Install the CUDA probe outside runtime-writable directories
+  ansible.builtin.copy:
+    src: check_cuda.py
+    dest: "{{ ct_runtime_supervision_dir }}/check_cuda.py"
+    owner: root
+    group: root
+    mode: '0644'
+  when: ct_runtime_supervision_gpu
+
+- name: Configure startup protection for the next service start
+  when: ct_runtime_supervision_dropin
+  block:
+    - name: Create the systemd drop-in directory
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ ct_runtime_supervision_service }}.d"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Install startup protection without replacing other pre-start commands
+      ansible.builtin.template:
+        src: startup.conf.j2
+        dest: "/etc/systemd/system/{{ ct_runtime_supervision_service }}.d/50-pve-inference.conf"
+        owner: root
+        group: root
+        mode: '0644'
+      register: ct_runtime_supervision_startup
+
+- name: Remove the managed drop-in when startup protection is disabled
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ ct_runtime_supervision_service }}.d/50-pve-inference.conf"
+    state: absent
+  when: not ct_runtime_supervision_dropin
+  register: ct_runtime_supervision_removed
+
+- name: Apply changed startup policy without unloading a running model
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: ct_runtime_supervision_startup.changed or ct_runtime_supervision_removed.changed
+
+- name: Retire the unused CUDA probe after reloading systemd
+  ansible.builtin.file:
+    path: "{{ ct_runtime_supervision_dir }}/check_cuda.py"
+    state: absent
+  # An unconfigured runtime may already have a local script with this name.
+  when:
+    - not ct_runtime_supervision_gpu
+    - ct_runtime_supervision_startup.changed or ct_runtime_supervision_removed.changed

@@ -2,6 +2,13 @@
 - name: Validate Strata declarations
   ansible.builtin.import_tasks: settings.yml
 
+- name: Validate shared runtime supervision
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.ct_runtime_supervision
+    tasks_from: validate
+  vars:
+    ct_runtime_supervision_target: "{{ ct_runtime_strata_supervision }}"
+
 - name: Prepare shared NFS model storage when configured
   ansible.builtin.include_role:
     name: ktooi.pve_inference.model_nfs
@@ -65,12 +72,11 @@
           when: ct_model_nfs is defined
 
         - name: Check CUDA device access and virtual memory support
-          # Match the PCI bus ordering that the Qwen4 server uses to select CUDA_VISIBLE_DEVICES.
-          environment: "{{ {'CUDA_DEVICE_ORDER': 'PCI_BUS_ID'} if ct_runtime_strata_model_family == 'qwen4' else {} }}"
-          ansible.builtin.command:
-            argv: "{{ ['python3', '-I', '-'] + (ct_runtime_strata_gpu_ids | map('string') | list) }}"
-            stdin: "{{ lookup('ansible.builtin.file', 'check_cuda.py') }}"
-          changed_when: false
+          ansible.builtin.include_role:
+            name: ktooi.pve_inference.ct_runtime_supervision
+            tasks_from: preflight
+          vars:
+            ct_runtime_supervision_target: "{{ ct_runtime_strata_supervision }}"
 
         - name: Build or verify the selected Strata engine
           ansible.builtin.import_tasks: build.yml

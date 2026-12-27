@@ -2,6 +2,13 @@
 - name: Validate Muse declarations before changing the CT
   ansible.builtin.import_tasks: settings.yml
 
+- name: Validate shared runtime supervision
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.ct_runtime_supervision
+    tasks_from: validate
+  vars:
+    ct_runtime_supervision_target: "{{ ct_runtime_muse_inference_supervision }}"
+
 - name: Prepare shared NFS model storage when configured
   ansible.builtin.include_role:
     name: ktooi.pve_inference.model_nfs
@@ -92,9 +99,6 @@
 
     - name: Manage the Muse service
       ansible.builtin.import_tasks: service.yml
-
-    - name: Manage ongoing Muse worker health checks
-      ansible.builtin.import_tasks: watchdog.yml
 
     - name: Verify Muse readiness
       ansible.builtin.import_tasks: readiness.yml

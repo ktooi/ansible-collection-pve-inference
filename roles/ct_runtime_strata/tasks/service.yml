@@ -11,6 +11,12 @@
     mode: '0644'
   notify: Restart Strata
 
+- name: Configure shared runtime supervision
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.ct_runtime_supervision
+  vars:
+    ct_runtime_supervision_target: "{{ ct_runtime_strata_supervision }}"
+
 - name: Apply Strata changes before probing the API
   ansible.builtin.meta: flush_handlers
 
@@ -27,9 +33,6 @@
     name: "{{ ct_runtime_strata_service_name }}"
     enabled: true
     state: started
-
-- name: Configure ongoing worker health checks
-  ansible.builtin.import_tasks: watchdog.yml
 
 - name: Wait for the Strata HTTP server and a loaded model
   ansible.builtin.uri:

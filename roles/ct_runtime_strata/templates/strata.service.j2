@@ -29,8 +29,6 @@ UnsetEnvironment=STRATA_API_KEY
 {% if ct_runtime_strata_model_family == 'qwen4' %}
 Environment="CUDA_DEVICE_ORDER=PCI_BUS_ID"
 {% endif %}
-TimeoutStartSec={{ ct_runtime_strata_gpu_wait_timeout + 30 }}s
-ExecStartPre=/usr/bin/python3 -I -S {{ ct_runtime_strata_service_dir }}/check_cuda.py --wait {{ ct_runtime_strata_gpu_wait_timeout }} {{ ct_runtime_strata_gpu_wait_interval }} {{ ct_runtime_strata_gpu_ids | join(' ') }}
 {% if ct_runtime_strata_python_server %}
 Environment="PYTHONDONTWRITEBYTECODE=1"
 ExecStart={{ ct_runtime_strata_venv }}/bin/python -u {{ ct_runtime_strata_terminal }}/serve/server.py \

@@ -1,5 +1,4 @@
 ---
-ct_runtime_muse_inference_watchdog_unit: "{{ ct_runtime_muse_inference_service_name | regex_replace('[.]service$', '-watchdog') }}"
 ct_runtime_muse_inference_probe_host: "{{ {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(ct_runtime_muse_inference_bind_host, ct_runtime_muse_inference_bind_host) }}"
 
 # Distribution releases shipping a compatible system Python and glibc.
@@ -20,3 +19,17 @@ ct_runtime_muse_inference_variants:
     - muse-glimmer-k-quant-dynamic-131056-text-dflash2-cuda
     - muse-glimmer-k-quant-17G-128K-text-solo-cuda
     - muse-glimmer-k-quant-dynamic-128K-text-solo-cuda
+
+ct_runtime_muse_inference_supervision:
+  profile: muse
+  service: "{{ ct_runtime_muse_inference_service_name }}"
+  host: "{{ ct_runtime_muse_inference_bind_host }}"
+  port: "{{ ct_runtime_muse_inference_port }}"
+  cuda: true
+  directory: "{{ ct_runtime_muse_inference_config_dir }}"
+  defaults:
+    watchdog_enabled: "{{ ct_runtime_muse_inference_watchdog_enabled }}"
+    watchdog_interval: "{{ ct_runtime_muse_inference_watchdog_interval }}"
+    watchdog_timeout: "{{ ct_runtime_muse_inference_watchdog_timeout }}"
+    watchdog_failure_threshold: "{{ ct_runtime_muse_inference_watchdog_failure_threshold }}"
+    watchdog_startup_grace_period: "{{ ct_runtime_muse_inference_watchdog_startup_grace_period }}"

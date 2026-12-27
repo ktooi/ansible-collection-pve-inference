@@ -79,7 +79,6 @@ ct_runtime_strata_files: >-
 ct_runtime_strata_unit: "{{ ct_runtime_strata_service_name | regex_replace('[.]service$', '') }}"
 ct_runtime_strata_service_dir: "/etc/strata/{{ ct_runtime_strata_unit }}"
 ct_runtime_strata_log: "/var/log/strata/{{ ct_runtime_strata_unit }}/engine.log"
-ct_runtime_strata_watchdog_unit: "{{ ct_runtime_strata_unit }}-watchdog"
 # The standalone Nano HTTP server has no authentication. Its --serve protocol
 # also works behind the same upstream API server that handles Qwen4.
 ct_runtime_strata_python_server: "{{ ct_runtime_strata_model_family == 'qwen4' or ct_runtime_strata_api_key | length > 0 }}"
@@ -90,3 +89,27 @@ ct_runtime_strata_nano_args: >-
       '--elastic', '1', '--kv-init', ct_runtime_strata_kv_init | string,
       '--vram-reserve-gb', ct_runtime_strata_vram_reserve_gib | string, '--expert-profile', 'off',
       '--mtp', ct_runtime_strata_mtp | int | string, '--mtp-depth', '2', '--mtp-adaptive', '1'] }}
+
+ct_runtime_strata_supervision:
+  profile: strata
+  service: "{{ ct_runtime_strata_service_name }}"
+  host: "{{ ct_runtime_strata_bind_host }}"
+  port: "{{ ct_runtime_strata_port }}"
+  cuda: true
+  ids: "{{ ct_runtime_strata_gpu_ids }}"
+  environment: "{{ {'CUDA_DEVICE_ORDER': 'PCI_BUS_ID'} if ct_runtime_strata_model_family == 'qwen4' else {} }}"
+  directory: "{{ ct_runtime_strata_service_dir }}"
+  family: "{{ ct_runtime_strata_model_family }}"
+  model: "{{ ct_runtime_strata_served_model_name }}"
+  python_server: "{{ ct_runtime_strata_python_server }}"
+  defaults:
+    gpu_check_enabled: true
+    gpu_wait_timeout: "{{ ct_runtime_strata_gpu_wait_timeout }}"
+    gpu_wait_interval: "{{ ct_runtime_strata_gpu_wait_interval }}"
+    start_limit_interval_sec: "{{ ct_runtime_strata_start_limit_interval_sec }}"
+    start_limit_burst: "{{ ct_runtime_strata_start_limit_burst }}"
+    watchdog_enabled: "{{ ct_runtime_strata_watchdog_enabled }}"
+    watchdog_interval: "{{ ct_runtime_strata_watchdog_interval }}"
+    watchdog_timeout: "{{ ct_runtime_strata_watchdog_timeout }}"
+    watchdog_failure_threshold: "{{ ct_runtime_strata_watchdog_failure_threshold }}"
+    watchdog_startup_grace_period: "{{ ct_runtime_strata_watchdog_startup_grace_period }}"
