@@ -1,0 +1,66 @@
+---
+- name: Validate the kernel selection and header policy
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] == 'Debian'
+      - host_nvidia_gpu_track_headers is boolean
+      - host_nvidia_gpu_require_exact_headers is boolean
+      - host_nvidia_gpu_header_packages is sequence and host_nvidia_gpu_header_packages is not string and host_nvidia_gpu_header_packages is not mapping
+      - not host_nvidia_gpu_require_exact_headers or host_nvidia_gpu_header_packages | length > 0
+      - host_nvidia_gpu_kernel_target is string
+      - host_nvidia_gpu_kernel_target in ['latest', 'running'] or host_nvidia_gpu_kernel_target is match('^[0-9]+[.][0-9]+[.][0-9][a-zA-Z0-9.~+-]*-pve\Z')
+      - not host_nvidia_gpu_require_pve_kernel or ansible_facts['kernel'].endswith('-pve')
+    fail_msg: Use latest, running or an installed PVE kernel release and boolean header settings.
+
+- name: Find installed Proxmox kernel images
+  ansible.builtin.find:
+    paths: /boot
+    use_regex: true
+    patterns: ['^vmlinuz-[0-9]+[.][0-9]+[.][0-9][a-zA-Z0-9.~+-]*-pve$']
+    recurse: false
+    file_type: file
+  register: host_nvidia_gpu_images
+  when: host_nvidia_gpu_kernel_target != 'running'
+
+- name: Sort installed images by kernel version
+  ansible.builtin.command:
+    argv: [sort, -V]
+    stdin: >-
+      {{ host_nvidia_gpu_images.files | map(attribute='path') | map('basename') | map('regex_replace', '^vmlinuz-', '') | join(newline) }}
+  vars:
+    newline: "\n"
+  register: host_nvidia_gpu_releases
+  check_mode: false
+  changed_when: false
+  when: host_nvidia_gpu_kernel_target != 'running'
+
+- name: Require a known boot image before preparing another kernel
+  ansible.builtin.assert:
+    that:
+      - host_nvidia_gpu_releases.stdout | trim | length > 0
+      - host_nvidia_gpu_kernel_target == 'latest' or host_nvidia_gpu_kernel_target in host_nvidia_gpu_releases.stdout_lines
+    fail_msg: >-
+      Cannot select {{ host_nvidia_gpu_kernel_target }} from /boot/vmlinuz-*-pve.
+      Check the boot mount and the installed kernel packages.
+  when: host_nvidia_gpu_kernel_target != 'running'
+
+- name: Always include the running kernel and deduplicate the next boot target
+  ansible.builtin.set_fact:
+    host_nvidia_gpu_kernels: "{{ [ansible_facts['kernel'], target] | unique | list }}"
+  vars:
+    target: >-
+      {{ ansible_facts['kernel'] if host_nvidia_gpu_kernel_target == 'running'
+         else (host_nvidia_gpu_releases.stdout_lines | last if host_nvidia_gpu_kernel_target == 'latest'
+               else host_nvidia_gpu_kernel_target) }}
+
+- name: Plan exact headers and kernel series metapackages
+  ansible.builtin.set_fact:
+    host_nvidia_gpu_series_headers: "{{ series_headers | unique | list }}"
+    host_nvidia_gpu_headers: >-
+      {{ (host_nvidia_gpu_header_packages + target_headers + series_headers) | unique | list }}
+  vars:
+    prefix: "{{ host_nvidia_gpu_header_prefix }}-"
+    target_headers: "{{ host_nvidia_gpu_kernels[1:] | map('regex_replace', '^', prefix) | list }}"
+    series_headers: >-
+      {{ host_nvidia_gpu_kernels | map('regex_search', '^[0-9]+[.][0-9]+') | map('regex_replace', '^', prefix) | list
+         if host_nvidia_gpu_track_headers else [] }}

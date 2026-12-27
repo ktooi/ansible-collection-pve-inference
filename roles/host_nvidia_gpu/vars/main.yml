@@ -1,0 +1,3 @@
+---
+# PVE 8 (Debian 12) renamed the kernel and header packages.
+host_nvidia_gpu_header_prefix: "{{ 'proxmox-headers' if ansible_facts['distribution_major_version'] | int >= 12 else 'pve-headers' }}"

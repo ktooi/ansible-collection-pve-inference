@@ -1,0 +1,14 @@
+---
+- name: Check the package database before installing headers
+  ansible.builtin.import_tasks: package_preflight.yml
+  when: not ansible_check_mode
+
+- name: Select the configured APT release
+  ansible.builtin.import_tasks: apt_release.yml
+  when: not ansible_check_mode
+
+- name: Prepare kernel headers without changing the driver package selection
+  ansible.builtin.import_tasks: kernel_headers.yml
+
+- name: Prepare and verify the NVIDIA modules
+  ansible.builtin.import_tasks: kernel_modules.yml

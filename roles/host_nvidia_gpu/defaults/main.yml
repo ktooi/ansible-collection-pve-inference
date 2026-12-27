@@ -5,7 +5,10 @@ host_nvidia_gpu_prereq_packages:
   - mokutil
 
 host_nvidia_gpu_header_packages:
-  - "pve-headers-{{ ansible_facts['kernel'] }}"
+  - "{{ host_nvidia_gpu_header_prefix }}-{{ ansible_facts['kernel'] }}"
+# Use an explicit installed release when the bootloader selects another kernel.
+host_nvidia_gpu_kernel_target: "{{ 'latest' if host_nvidia_gpu_require_pve_kernel else 'running' }}"
+host_nvidia_gpu_track_headers: "{{ host_nvidia_gpu_require_pve_kernel and host_nvidia_gpu_require_exact_headers }}"
 
 host_nvidia_gpu_packages:
   - nvidia-driver

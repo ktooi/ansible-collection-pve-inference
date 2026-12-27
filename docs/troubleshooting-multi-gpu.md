@@ -1,5 +1,41 @@
 # Four PCI GPUs but an incomplete NVIDIA userspace inventory
 
+## Distinguish a failed module build from PCI allocation failure
+
+Before a planned reboot use the [kernel update playbook](../roles/host_nvidia_gpu/README.md#preparing-a-kernel-update).
+A missing kernel build tree or unresolved NVIDIA core or UVM module requires
+repair on the host. `depmod` indexes modules already on disk. It cannot compile
+a missing driver.
+
+If the installed modules load but GPUs are missing, compare the same PCI
+devices and upstream bridges across boots. Set `host_nvidia_gpu_expected_gpu_count`
+to the number intended for the NVIDIA driver to have the full role report
+current-boot allocation errors when enumeration falls short.
+
+```bash
+nvidia-smi --query-gpu=index,pci.bus_id,driver_version --format=csv
+lspci -tv
+lspci -Dnnk | grep -iA3 -E '(VGA compatible controller|3D controller).*NVIDIA'
+for boot in -1 0; do
+    journalctl -k -b "$boot" --no-pager -o cat |
+        grep -Ei '^Linux version|bridge configuration invalid|bridge window.*no space|BAR0 is 0M|NVIDIA probe routine failed'
+done
+```
+
+Use `lspci -s <bridge> -vv` to inspect memory windows above each affected GPU.
+An early unassigned BAR can be repaired during enumeration. Check the final
+regions, the bound driver and NVML together. A disabled upstream memory window
+and an NVIDIA BAR0 size of zero point to a host PCI allocation problem.
+Preserve the current boot settings for a controlled comparison during a guest
+maintenance window. Follow the platform power sequence for independently
+powered switches and GPUs. Avoid live PCI resets or removing power from attached
+devices while the host is running.
+
+After restoring host devices, check `test -c` on the corresponding numbered,
+control and UVM nodes in the CT. If an optional bind left a regular file,
+verify current device numbers against the CT rules and schedule a CT shutdown
+and start to recreate the mounts. Check the inference service as its own user.
+
 ## Confirmed recovery
 
 The operator reported all four RTX 3090 cards after preparing the updated kernel

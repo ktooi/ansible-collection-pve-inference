@@ -11,12 +11,50 @@ Prepare NVIDIA GPU prerequisites on the Proxmox host, including kernel headers/D
     - role: ktooi.pve_inference.host_nvidia_gpu
 ```
 
+## Preparing a kernel update
+
+On a host with a working NVIDIA installation, run the dedicated playbook after
+installing a kernel update and **before rebooting**. Inspect the bootloader
+selection separately. The default `latest` uses version sorting on the installed
+`/boot/vmlinuz-*-pve` images. If the next boot is pinned or selected manually,
+set `host_nvidia_gpu_kernel_target` to the full installed release.
+
+```bash
+ansible-playbook -i inventory/ playbooks/host_nvidia_kernel.yml --limit pve-node --check
+ansible-playbook -i inventory/ playbooks/host_nvidia_kernel.yml --limit pve-node
+```
+
+- `--check` prints the header plan and verifies the existing build trees, modules
+  and series packages. Missing prerequisites fail the check. It skips APT,
+  DKMS builds, and index updates.
+- Normal mode requires configured APT sources, current package lists, DKMS,
+  kmod and Python 3. Review space on `/`, `/boot` and `/var/lib/dkms` first.
+  It installs headers with removals forbidden, runs `dkms autoinstall` and
+  `depmod` per release, and repeats verification. Header hooks and DKMS can
+  build other registered modules. The playbook leaves the boot selection,
+  driver package selection, running modules, services and guest lifecycle alone.
+  It never requests a reboot.
+- The default PVE policy installs a series package such as
+  `proxmox-headers-6.8` so normal package upgrades can pull matching headers.
+  Keep the series package up to date. Rerun the check for every new image,
+  especially when switching series. Disabling tracking leaves installed packages
+  in place. This playbook does not intercept manual reboots.
+- Both paths require resolvable NVIDIA core and UVM files with matching kernel
+  `vermagic` and driver versions. With an NVIDIA DKMS registration, the status
+  must also be `installed` for each selected release. A successful check cannot
+  predict Secure Boot acceptance, PCI resource allocation or device visibility.
+- The full role applies the same checks before its existing reboot paths.
+  After reboot verify the active release, `nvidia-smi -L` and the device nodes
+  in each GPU CT. See [PCI and boot diagnostics](../../docs/troubleshooting-multi-gpu.md).
+
 ## Variables
 
 | Variable | Description | Default | Allowed values |
 |---|---|---|---|
 | `host_nvidia_gpu_prereq_packages` | Build and DKMS prerequisite packages | `['build-essential','dkms','mokutil']` | Package list |
-| `host_nvidia_gpu_header_packages` | Exact header package for running kernel | `["pve-headers-{{ ansible_facts['kernel'] }}"]` | Package list |
+| `host_nvidia_gpu_header_packages` | Running kernel header packages | `proxmox-headers-<release>` on Debian 12+, legacy `pve-headers-<release>` otherwise | Package list |
+| `host_nvidia_gpu_kernel_target` | Additional kernel to prepare alongside the running one | `latest` on PVE, `running` if the PVE requirement is disabled | `latest`, `running`, installed `*-pve` release |
+| `host_nvidia_gpu_track_headers` | Install and verify a header metapackage for each selected series | Enabled when PVE and exact headers are required | Boolean |
 | `host_nvidia_gpu_packages` | NVIDIA driver stack packages | `['nvidia-driver','nvidia-kernel-dkms','nvidia-smi','nvidia-persistenced','nvidia-modprobe']` | Package list |
 | `host_nvidia_gpu_apt_default_release` | APT target release (`-t`) for NVIDIA-related installs | `""` | Empty or apt suite (e.g. `trixie-backports`) |
 | `host_nvidia_gpu_require_apt_default_release` | Fail if configured target release is unavailable in apt sources | `false` | `true` / `false` |
@@ -52,7 +90,7 @@ Prepare NVIDIA GPU prerequisites on the Proxmox host, including kernel headers/D
 | `host_nvidia_gpu_require_nvidia_devices` | Enforce `/dev/nvidia*` existence check | `true` | `true` / `false` |
 | `host_nvidia_gpu_expected_gpu_count` | Require exactly this many GPUs in `nvidia-smi -L`; `0` disables the count check | `0` | Non-negative integer |
 | `host_nvidia_gpu_block_proxmox_removal` | Abort if apt plan would remove `proxmox-ve` | `true` | `true` / `false` |
-| `host_nvidia_gpu_require_exact_headers` | Require exact running-kernel headers | `true` | `true` / `false` |
+| `host_nvidia_gpu_require_exact_headers` | Require usable headers for each selected kernel | `true` | `true` / `false` |
 | `host_nvidia_gpu_repository_source` | NVIDIA package source selector | `debian` | `debian`, `nvidia` |
 | `host_nvidia_gpu_manage_nvidia_cuda_repo` | Manage NVIDIA CUDA apt repository from this role when source is `nvidia` | `false` | `true` / `false` |
 | `host_nvidia_gpu_nvidia_cuda_repo_url` | NVIDIA CUDA repository URL (Debian 13 default) | `https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/` | Valid apt repo URL |
@@ -93,13 +131,11 @@ Prepare NVIDIA GPU prerequisites on the Proxmox host, including kernel headers/D
 - When `host_nvidia_gpu_apt_default_release` is set but unavailable in apt sources, the role warns and falls back to normal apt behavior unless strict mode is enabled.
 - For modern PVE kernel lines (`>=6.12`), the role validates that apt provides a sufficiently new `nvidia-driver` candidate and fails early if not.
 - When available, the role prefers `nvidia-open-kernel-dkms` over `nvidia-kernel-dkms` by default (configurable).
-- The role runs `dkms autoinstall -k {{ ansible_facts['kernel'] }}`, then checks running-kernel readiness via DKMS status first; module-file fallback is used only when DKMS reports no NVIDIA kernel entries.
-- If DKMS only exists for older kernels (for example after a major PVE kernel jump), the role now fails early with guidance about repo/driver compatibility and reboot requirements.
 - The role attempts both `nvidia-*` and `nvidia-current-*` module sets when needed, and fails with DKMS/modprobe diagnostics only if both paths fail.
 - If Secure Boot is enabled, ensure DKMS MOK enrollment is completed so NVIDIA modules can be loaded.
 
 - The role also validates critical host CUDA nodes (`/dev/nvidiactl`, `/dev/nvidia-uvm`) are character devices before CT passthrough use.
-- By default, this role also deploys a host boot-time oneshot unit (`nvidia-uvm-devices.service`) so `/dev/nvidia-uvm*` is recreated automatically after reboot. The unit is ordered before `pve-guests.service`, which prevents PVE on-boot CTs from binding placeholder regular files for `/dev/nvidia-uvm*` before host device nodes exist.
+- By default, this role also deploys a host boot-time oneshot unit (`nvidia-uvm-devices.service`) so `/dev/nvidia-uvm*` is recreated automatically after reboot. The unit runs before `pve-guests.service`. Ordering alone still allows guest startup after a failed unit. Check for regular-file placeholders in the CT after a host driver failure.
 - When `host_nvidia_gpu_power_limit_watts` is set, the role deploys/enables `nvidia-power-limit.service` on host and applies `nvidia-smi -pm 1` + `nvidia-smi -pl <watts>`.
 - To enforce a CUDA 12.8-class host baseline in automation, set `host_nvidia_gpu_min_installed_driver_major: 570`.
 - If Debian official repositories do not provide a required driver major (for example 570+), set `host_nvidia_gpu_repository_source: nvidia` and `host_nvidia_gpu_manage_nvidia_cuda_repo: true` to let this role configure NVIDIA's official CUDA apt repository before package installation.
@@ -126,7 +162,7 @@ Prepare NVIDIA GPU prerequisites on the Proxmox host, including kernel headers/D
   rebind GPUs assigned to another driver or create driver registrations. See
   [multi-GPU troubleshooting](../../docs/troubleshooting-multi-gpu.md) for comparing
   PCI visibility, driver binding, NVML versions, and library context.
-- By default, the role blacklists `nouveau` and `nvidiafb` via `/etc/modprobe.d/host-nvidia-gpu-blacklist.conf` and runs `update-initramfs -u`. This addresses failures where logs show `GPU ... is already bound to nvidiafb`. A reboot is then triggered by default (`host_nvidia_gpu_reboot_after_framebuffer_blacklist: true`) so blacklist changes are actually applied.
+- By default, the role blacklists `nouveau` and `nvidiafb` via `/etc/modprobe.d/host-nvidia-gpu-blacklist.conf` and runs `update-initramfs -u -k <release>` for each selected kernel when the file changes. This addresses failures where logs show `GPU ... is already bound to nvidiafb`. A reboot is then triggered by default (`host_nvidia_gpu_reboot_after_framebuffer_blacklist: true`) so blacklist changes are actually applied.
 
 ### Boot ordering for CT GPU passthrough
 

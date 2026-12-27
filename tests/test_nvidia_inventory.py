@@ -76,12 +76,15 @@ class InventoryTests(unittest.TestCase):
                 }})
                 status, output = self.run_tasks(tasks, {
                     'host_nvidia_gpu_expected_gpu_count': expected,
+                    'host_nvidia_gpu_pci_errors': {'stdout': 'NVRM: BAR0 is 0M @ 0x0'},
                     'nvidia_smi_devices': {'stdout_lines': lines, 'stdout': '\n'.join(lines)},
                 })
                 self.assertEqual(status, expected_status, output)
                 if expected_status:
                     self.assertIn('Expected 4 NVIDIA GPUs', output)
                     self.assertIn('enumerated 1', output)
+                    self.assertIn('NVRM: BAR0 is 0M', output)
+                    self.assertIn('upstream PCI bridge', output)
 
     def test_invalid_count_is_rejected(self):
         for value in [-1, 'four', True]:
