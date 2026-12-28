@@ -1,0 +1,21 @@
+---
+- name: Keep integrated routing tied to the verified worker list and bearer key
+  vars:
+    ct_runtime_load_balancer_name: chonkcpp
+    ct_runtime_load_balancer_config: "{{ ct_runtime_chonkcpp_load_balancer }}"
+    ct_runtime_load_balancer_backends: "{{ ct_runtime_chonkcpp_plan.backends }}"
+    ct_runtime_load_balancer_api_key: "{{ ct_runtime_chonkcpp_api_key }}"
+  block:
+    - name: Reject conflicting standalone router overrides
+      ansible.builtin.assert:
+        that:
+          - ct_runtime_load_balancer_name == 'chonkcpp'
+          - ct_runtime_load_balancer_config == ct_runtime_chonkcpp_load_balancer
+          - ct_runtime_load_balancer_backends == ct_runtime_chonkcpp_plan.backends
+          - ct_runtime_load_balancer_api_key == ct_runtime_chonkcpp_api_key
+      no_log: true
+
+    - name: Manage chonk.cpp routing
+      ansible.builtin.include_role:
+        name: ktooi.pve_inference.ct_runtime_load_balancer
+        tasks_from: "{{ chonk_router_phase }}"

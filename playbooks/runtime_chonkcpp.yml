@@ -1,5 +1,5 @@
 ---
-- name: Serve NemoChonk GGUF with chonk.cpp in an NVIDIA CT
+- name: Serve GGUF models with chonk.cpp in an NVIDIA CT
   hosts: ct_targets
   become: true
   roles:

@@ -1,0 +1,7 @@
+---
+- name: Prepare the routing service
+  ansible.builtin.import_tasks: prepare.yml
+
+- name: Publish the routing service
+  ansible.builtin.import_tasks: start.yml
+  when: ct_runtime_load_balancer_policy.enabled and not ansible_check_mode

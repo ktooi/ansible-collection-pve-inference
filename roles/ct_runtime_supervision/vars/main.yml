@@ -6,7 +6,8 @@ ct_runtime_supervision_policy: >-
 ct_runtime_supervision_service: "{{ ct_runtime_supervision_target.service }}"
 ct_runtime_supervision_unit: "{{ ct_runtime_supervision_service | regex_replace('[.]service$', '') }}"
 ct_runtime_supervision_watchdog_unit: "{{ ct_runtime_supervision_unit }}-watchdog"
-ct_runtime_supervision_dir: "{{ ct_runtime_supervision_target.directory | default('/etc/pve-inference/' ~ ct_runtime_supervision_unit) }}"
+ct_runtime_supervision_root: /etc/pve-inference
+ct_runtime_supervision_dir: "{{ ct_runtime_supervision_target.directory | default(ct_runtime_supervision_root ~ '/' ~ ct_runtime_supervision_unit) }}"
 ct_runtime_supervision_host: >-
   {{ {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(ct_runtime_supervision_target.host, ct_runtime_supervision_target.host) }}
 ct_runtime_supervision_gpu: "{{ ct_runtime_supervision_policy.gpu_check_enabled and ct_runtime_supervision_target.cuda }}"

@@ -92,3 +92,29 @@ SHA-256 を省くと同じサイズの破損や改変は検出できません。
 その CT の `/etc/systemd/system/pve-container@<VMID>.service.d/model-nfs.conf` も削除します。
 他の利用者がいないことを確認し、マウントした側でアンマウントと対応する fstab 行の整理を行い、
 `systemctl daemon-reload` を実行してください。NAS 上のモデルはそのまま残ります。
+
+## 同じ CT で複数 GPU を使う
+
+[複数インスタンス用 Vars](instances.yml) をコピーし、`ct_runtime_chonkcpp_models` の
+`model_dir` をマウント先に合わせます。各モデルで共有するファイルは 1 回だけ検査・取得します。
+同じ重みを使うレプリカにもプロセスごとに RAM が必要です。設定例の 3 プロセスをすべて有効にすると、
+Role の見積もりで約 148 GiB に加えて実行時の余裕が必要です。複数プロセスのデプロイ時は
+`memory.max` が `max` でも、`/proc/meminfo` の `MemTotal` と見積もりを照合します。
+ホストの総容量が表示される環境では PVE 側の CT のメモリ上限も確認してください。
+
+| 目的 | `ct_runtime_chonkcpp_instances` の編集 |
+|---|---|
+| ルーター経由で Nano 1 台から始める | `nano-b` と `qwen-a` に `enabled: false` を指定 |
+| GPU 2 枚で Nano のセッションを分散 | `qwen-a` に `enabled: false` を指定 |
+| GPU 2 枚で Nano と Qwen4 を併用 | `nano-b` を無効化し、`qwen-a` の `gpu_index` を 1 に変更 |
+| GPU 3 枚で両方を試す | 各 GPU の番号・VRAM・空き RAM を確認して設定例を使用 |
+
+`playbooks/runtime_chonkcpp.yml` に編集後の Vars を渡します。既存の単体サービスは
+切り替え時に停止するため、メンテナンス時間を確保してください。既存の GGUF は残ります。
+一度適用したインスタンスをリストから外すと、そのサービスと付属の監視も削除されます。
+
+例のルーターは CT 内の `http://127.0.0.1:8320/v1` で待ち受けます。
+OpenAI リクエストの `model` に `nemochonk-nano` または `qwen4` を指定します。
+OpenCode から `X-OpenCode-Session-Id` が届けば、同じセッションは原則として同じレプリカを使用します。
+ヘッダーがなければ処理中のリクエストが最も少ないレプリカに振り分けます。
+外部から使う場合は認証付き TLS プロキシや SSH トンネルを用意してください。

@@ -1,0 +1,28 @@
+---
+- name: Remove the retired worker's managed probes and timer
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.ct_runtime_supervision
+    tasks_from: retire
+  vars:
+    ct_runtime_supervision_target:
+      service: "{{ chonk_retired }}"
+
+- name: Stop and disable the retired worker
+  ansible.builtin.systemd_service:
+    name: "{{ chonk_retired }}"
+    enabled: false
+    state: stopped
+
+- name: Remove the retired worker's unit and storage manifest
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "/etc/systemd/system/{{ chonk_retired }}"
+    - >-
+      {{ ct_runtime_chonkcpp_install_dir ~ '/model-storage' ~
+         ('-' ~ chonk_retired.split('@')[1] | regex_replace('[.]service$', '') if '@' in chonk_retired else '') ~ '.json' }}
+
+- name: Forget retired systemd units
+  ansible.builtin.systemd_service:
+    daemon_reload: true

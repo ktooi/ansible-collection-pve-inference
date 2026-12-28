@@ -1,0 +1,19 @@
+---
+ct_runtime_load_balancer_name: inference
+ct_runtime_load_balancer_config: {}
+ct_runtime_load_balancer_backends: []
+ct_runtime_load_balancer_api_key: ""
+ct_runtime_load_balancer_defaults:
+  enabled: false
+  bind_host: 127.0.0.1
+  port: 8320
+  strategy: consistent_hash
+  affinity_header: X-OpenCode-Session-Id
+  fallback_strategy: least_connections
+  max_request_mib: 32
+  read_timeout: 1800
+  health_check:
+    path: /health
+    interval: 10
+    failures: 3
+    timeout: 5

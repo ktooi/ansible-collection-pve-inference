@@ -1,0 +1,16 @@
+[Unit]
+Description=Inference model router for {{ ct_runtime_load_balancer_name }}
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User={{ ct_runtime_load_balancer_user }}
+Group={{ ct_runtime_load_balancer_user }}
+ExecStart=/usr/bin/python3 -I -B {{ ct_runtime_load_balancer_dir }}/router.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

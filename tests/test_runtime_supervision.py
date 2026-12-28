@@ -115,7 +115,7 @@ class SupervisionTests(unittest.TestCase):
         # Use the actual file tasks with a disposable systemd tree and mocked unit operations.
         shutil.copyfile(ROOT / "roles" / SUPERVISION / "tasks/main.yml", shared / "tasks/main.yml")
         for path in [shared / "vars/main.yml", *shared.glob("tasks/*.yml")]:
-            content = path.read_text().replace("/etc/pve-inference/", f"{self.root}/probes/")
+            content = path.read_text().replace("/etc/pve-inference", f"{self.root}/probes")
             content = content.replace("/etc/systemd/system/", f"{self.root}/").replace("/run/", f"{self.root}/run/")
             if path.parent.name == "tasks":
                 tasks = yaml.safe_load(content)
@@ -141,7 +141,9 @@ class SupervisionTests(unittest.TestCase):
         scripts = self.root / "probes/inference"
         policy = dict(gpu_check_enabled=True, watchdog_enabled=True, gpu_wait_timeout=90, start_limit_burst=4)
         runtime = self.runtime("vllm", policy=policy, service_name=service.name, tensor_parallel_size=2)
+        scripts.parent.mkdir(mode=0o750)
         self.play([runtime])
+        self.assertEqual(scripts.parent.stat().st_mode & 0o777, 0o711)
         self.assertIn("--wait 90 5 0 1", config.read_text())
         self.assertIn("TimeoutStartSec=120s", config.read_text())
         self.assertIn("StartLimitBurst=4", config.read_text())

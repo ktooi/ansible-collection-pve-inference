@@ -25,31 +25,4 @@
     dest: "{{ ct_runtime_chonkcpp_install_dir }}"
     remote_src: true
     extra_opts: [--no-same-owner, --same-permissions]
-  notify: Restart chonk.cpp
-
-- name: Test the release as the service user before downloading weights
-  become: true
-  become_user: "{{ ct_runtime_chonkcpp_user }}"
-  environment:
-    LD_LIBRARY_PATH: "{{ ct_runtime_chonkcpp_library_path }}"
-    # Match chonk_launch.py when --gpu-index is numeric.
-    CUDA_DEVICE_ORDER: PCI_BUS_ID
-    CUDA_VISIBLE_DEVICES: "{{ ct_runtime_chonkcpp_gpu_index }}"
-  block:
-    - name: List devices visible to the bundled llama-server
-      ansible.builtin.command:
-        argv: ["{{ ct_runtime_chonkcpp_release }}/bin/llama-server", --list-devices]
-      register: ct_runtime_chonkcpp_devices
-      changed_when: false
-
-    - name: Require the selected GPU to appear as CUDA0 after filtering
-      ansible.builtin.assert:
-        that: ct_runtime_chonkcpp_devices.stdout is search('(?m)^ +CUDA0:')
-        fail_msg: >-
-          No CUDA0 after selecting GPU {{ ct_runtime_chonkcpp_gpu_index }}.
-          Check CT device permissions, cgroups, driver libraries and the CUDA index.
-
-    - name: Validate the actual service arguments with the upstream launcher
-      ansible.builtin.command:
-        argv: "{{ ct_runtime_chonkcpp_argv + ['--dry-run', '--json'] }}"
-      changed_when: false
+  register: ct_runtime_chonkcpp_bundle_install

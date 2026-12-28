@@ -1,0 +1,57 @@
+---
+# Pre-stage both models under a dedicated mount (optionally ct_model_nfs).
+# Two replicas and one independent model need three GPUs and ample guest RAM.
+ct_runtime_chonkcpp_download_models: false
+ct_runtime_chonkcpp_verify_model_hash: true
+ct_runtime_chonkcpp_bind_host: 127.0.0.1
+ct_runtime_chonkcpp_models:
+  nano:
+    model_family: nemochonk
+    model_dir: "{{ ct_runtime_chonkcpp_model_mount }}/nano"
+    model: "{{ ct_runtime_chonkcpp_model }}"
+  qwen:
+    model_family: qwen4-moe
+    model_dir: "{{ ct_runtime_chonkcpp_model_mount }}/qwen"
+    # V3sr/Qwen4-35B-A3B-chonk-GGUF, v2.4.2 launcher model pack
+    model:
+      name: Qwen4-35B-A3B-Q5_K_M-F16p-00001-of-00002.gguf
+      size: 27540528480
+      sha256: 848531daae706062c9f9702ea60ad7a32aa3fe522ede7f1b967d3916ceaca0c8
+    host_table:
+      name: Qwen4-35B-A3B-engram-Q8_0.gguf_file
+      size: 21760487616
+      sha256: 0d6fdae2bf06db3dc0275cc307f147b2b4f74d0c1406f22713a6ee45ce4e31ec
+
+ct_runtime_chonkcpp_instances:
+  - name: nano-a
+    model_ref: nano
+    served_model_name: nemochonk-nano
+    gpu_index: 0
+    port: 8331
+  - name: nano-b
+    model_ref: nano
+    served_model_name: nemochonk-nano
+    gpu_index: 1
+    port: 8332
+  - name: qwen-a
+    model_ref: qwen
+    served_model_name: qwen4
+    gpu_index: 2
+    port: 8333
+    context: 32768
+
+ct_runtime_supervision:
+  gpu_check_enabled: true
+  watchdog_enabled: true
+
+ct_runtime_chonkcpp_load_balancer:
+  enabled: true
+  bind_host: 127.0.0.1
+  port: 8320
+  strategy: consistent_hash
+  affinity_header: X-OpenCode-Session-Id
+  fallback_strategy: least_connections
+  health_check:
+    path: /health
+    interval: 10
+    failures: 3
