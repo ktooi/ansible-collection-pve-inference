@@ -8,6 +8,10 @@ ct_runtime_merlin_uv_sha256: 04f8b82f5d47f0512dcd32c67a4a6f16a0ea27c81537c338fd0
 ct_runtime_merlin_root: /opt/merlin
 ct_runtime_merlin_tree: "{{ ct_runtime_merlin_root }}/{{ ct_runtime_merlin_commit }}"
 ct_runtime_merlin_home: /var/lib/merlin
+ct_runtime_merlin_install_dns_env: >-
+  {{ {} if ct_runtime_merlin_install_dns == 'system' else
+     {'LOCALDOMAIN': '', 'RES_OPTIONS':
+       ('use-vc' if ct_runtime_merlin_install_dns == 'tcp' else 'single-request-reopen') ~ ' timeout:2 attempts:2'} }}
 ct_runtime_merlin_packages: [acl, sudo, ca-certificates, git, python3, python3-dev, build-essential, patch, util-linux, libnuma1, numactl, libgomp1, binutils]
 ct_runtime_merlin_profile: "nemochonk-pp2tp2-3090{{ '' if ct_runtime_merlin_p2p else '-nop2p' }}"
 ct_runtime_merlin_api: "http://{{ '127.0.0.1' if ct_runtime_merlin_bind_host == '0.0.0.0' else ct_runtime_merlin_bind_host }}:{{ ct_runtime_merlin_port }}"

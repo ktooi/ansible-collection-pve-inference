@@ -62,6 +62,8 @@
         depth: 1
         update: false
         umask: '0022'
+      retries: 2
+      delay: 5
 
     - name: Read the resolved commit even for a cached installation
       ansible.builtin.command:
@@ -89,6 +91,14 @@
             mode: '0644'
             use_netrc: false
             timeout: 180
+          register: ct_runtime_merlin_asset
+          retries: 2
+          delay: 5
+          # Stop on a checksum failure and keep the module's original error.
+          until: >-
+            ct_runtime_merlin_asset is succeeded or
+            'checksum' in (ct_runtime_merlin_asset.msg | default('') | lower) or
+            ct_runtime_merlin_asset.status_code | default(-1) | int not in [-1, 408, 429, 500, 502, 503, 504]
           loop:
             - name: uv.tar.gz
               url: "https://github.com/astral-sh/uv/releases/download/{{ ct_runtime_merlin_uv_version }}/uv-x86_64-unknown-linux-gnu.tar.gz"

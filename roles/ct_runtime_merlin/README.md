@@ -68,6 +68,7 @@ See [defaults](defaults/main.yml). Each suffix below has the prefix `ct_runtime_
 | `readiness_retries`, `readiness_delay` | 240, 5 | Health retries and delay in seconds |
 | `supplementary_groups` | `[]` | Existing guest GPU groups to append to the service account |
 | `install_free_gib` | 16 | Minimum free space for first install |
+| `install_dns` | `system` | Inherit resolver settings, or set `tcp` or `single-request-reopen` for installation only |
 | `model_mount`, `model_dir` | `/mnt/models`, snapshot under `huggingface.co/mistralai/` | Dedicated mount and full model directory |
 | `verify_model_hash` | `true` | Read and hash existing files on deployment. Disabling skips the full read and retains size and access checks |
 | `download_models`, `mirror_url` | `false`, empty | Optional local repair from a mirror directory URL containing all seven files |
@@ -96,6 +97,19 @@ The unprivileged `merlin-build` account installs a versioned checkout with
 the pinned release wheel, uv and hash-locked dependencies. The `merlin`
 account reads the installation and writes caches under `/var/lib/merlin`.
 Each run checks the commit, tracked changes and upstream install receipts.
+The initial Git checkout and each GitHub release download can retry twice,
+five seconds apart. Commit and checksum mismatches still fail the deployment.
+For persistent connection errors, check HTTPS from the CT as `merlin-build`.
+Installation uses `github.com`, its release asset redirects, `pypi.org` and
+`files.pythonhosted.org` even when all model files are on NFS.
+If UDP DNS times out and the configured resolver supports TCP, try
+`-e ct_runtime_merlin_install_dns=tcp`. The alternative `single-request-reopen`
+separates A and AAAA queries onto different sockets. Both overrides set
+`LOCALDOMAIN` to an empty string and use a two-second resolver timeout with
+two attempts. Use fully qualified names for any required proxies. These
+settings apply to clients using the system resolver during engine installation.
+They leave the CT's DNS files, NFS, model checks and systemd service unchanged.
+
 Inspect an interrupted install and move any partial venv aside before retrying.
 Treat native binaries and dependencies as trusted code. Check hashes and
 review changes again when updating the [release pins](vars/main.yml).

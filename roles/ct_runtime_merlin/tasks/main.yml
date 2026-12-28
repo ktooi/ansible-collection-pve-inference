@@ -117,6 +117,7 @@
 
     - name: Install the pinned release outside the service home
       ansible.builtin.import_tasks: install.yml
+      environment: "{{ ct_runtime_merlin_install_dns_env }}"
 
     - name: Configure and test the API
       ansible.builtin.import_tasks: service.yml

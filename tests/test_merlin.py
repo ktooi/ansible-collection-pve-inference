@@ -81,7 +81,7 @@ class SnapshotTests(unittest.TestCase):
 
 
 class MerlinRoleTests(unittest.TestCase):
-    def render(self, overrides, ok=True, probe=False):
+    def render(self, overrides, ok=True, probe=False, expected_dns=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             link = root / 'ansible_collections/ktooi/pve_inference'
@@ -97,6 +97,10 @@ class MerlinRoleTests(unittest.TestCase):
                                                       tasks_from='settings', public=True)},
                 {'ansible.builtin.template': dict(src=str(ROLE / 'templates/merlin.service.j2'), dest=str(unit))},
             ]
+            if expected_dns is not None:
+                tasks.append({'ansible.builtin.assert': {
+                    'that': 'ct_runtime_merlin_install_dns_env == expected_dns'}})
+                values['expected_dns'] = expected_dns
             if probe:
                 tasks.append({'ansible.builtin.include_role': dict(name='ktooi.pve_inference.ct_runtime_merlin',
                                                                    tasks_from='readiness')})
@@ -171,10 +175,19 @@ class MerlinRoleTests(unittest.TestCase):
         self.assertIn('EnvironmentFile=/etc/merlin/api.env', unit)
         self.assertNotIn(token, unit)
 
+    def test_installer_dns_is_opt_in_and_not_in_the_service(self):
+        self.render({}, expected_dns={})
+        for mode, option in [('tcp', 'use-vc'), ('single-request-reopen', 'single-request-reopen')]:
+            with self.subTest(mode=mode):
+                unit = self.render(dict(ct_runtime_merlin_install_dns=mode), expected_dns={
+                    'LOCALDOMAIN': '', 'RES_OPTIONS': option + ' timeout:2 attempts:2'})
+                self.assertNotIn('RES_OPTIONS', unit)
+                self.assertNotIn('LOCALDOMAIN', unit)
+
     def test_reject_unsafe_settings(self):
         for field, value in [('gpu_ids', [0, 0, 1, 2]), ('max_num_seqs', 9), ('context', 1048577),
                              ('bind_host', '0.0.0.0'), ('model_dir', '/mnt/models/../private'),
-                             ('api_key', 'example-only-secret\nOTHER=unsafe')]:
+                             ('install_dns', 'unknown'), ('api_key', 'example-only-secret\nOTHER=unsafe')]:
             with self.subTest(field=field):
                 self.render({'ct_runtime_merlin_' + field: value}, ok=False)
         self.render(dict(ct_runtime_merlin_download_models=True,

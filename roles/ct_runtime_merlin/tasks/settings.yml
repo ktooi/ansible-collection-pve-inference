@@ -20,6 +20,11 @@
       - ct_runtime_merlin_ld_library_path is match('^/[a-zA-Z0-9_./+-]+(:/[a-zA-Z0-9_./+-]+)*\Z')
     fail_msg: Use Debian 13 x86_64, four distinct NVIDIA indices, at most eight requests and a prefill chunk up to 4096.
 
+- name: Check the installer's DNS mode
+  ansible.builtin.assert:
+    that: ct_runtime_merlin_install_dns in ['system', 'tcp', 'single-request-reopen']
+    fail_msg: Use system, tcp or single-request-reopen for ct_runtime_merlin_install_dns.
+
 - name: Check listener, model alias and API probe settings
   ansible.builtin.assert:
     that:
