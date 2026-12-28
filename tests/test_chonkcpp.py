@@ -62,6 +62,7 @@ class ChonkTests(unittest.TestCase):
         self.unit = self.root / "chonkcpp.service"
         self.web = {"/release.tar.gz": bundle(), "/model.gguf": b"GGUF target", "/mtp.gguf": b"GGUF draft"}
         self.calls = []
+        self.chat_requests = []
         self.context = 524288
         self.alias = "nemochonk-nano"
         self.filename = "model.gguf"
@@ -109,6 +110,7 @@ class ChonkTests(unittest.TestCase):
                 data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path != "/v1/chat/completions" or data["model"] != fixture.alias:
                     return self.send_error(400)
+                fixture.chat_requests.append(data)
                 self.reply({"choices": [{"message": {"content": "OK"}}]})
 
         self.handler = Handler
@@ -202,6 +204,9 @@ class ChonkTests(unittest.TestCase):
         self.assertNotIn("/model.gguf", self.calls)
         self.assertIn("/mtp.gguf", self.calls)
         self.assertIn("/v1/chat/completions", self.calls)
+        self.assertNotIn("reasoning_effort", self.chat_requests[0])
+        self.assertEqual(self.chat_requests[0]["chat_template_kwargs"], {"reasoning_effort": "low"})
+        self.assertEqual(self.chat_requests[0]["max_tokens"], 512)
         unit = self.unit.read_text()
         self.assertIn("CUDA_DEVICE_ORDER=PCI_BUS_ID", unit)
         self.assertIn(str(self.root / "opt" / BUNDLE / "chonk_launch.py"), unit)
@@ -276,6 +281,8 @@ class ChonkTests(unittest.TestCase):
         )
         self.play()
         unit = (self.root / "chonkcpp@east.service").read_text()
+        self.assertNotIn("chat_template_kwargs", self.chat_requests[0])
+        self.assertEqual(self.chat_requests[0]["max_tokens"], 128)
         self.assertIn("--model-family qwen4-moe", unit)
         self.assertIn("LLAMA_ARG_SHARD=" + str(self.model / table), unit)
         self.assertIn("CHONK_QWEN4_HOST_PLE=1", unit)

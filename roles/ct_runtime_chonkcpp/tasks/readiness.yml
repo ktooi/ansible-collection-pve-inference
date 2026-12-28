@@ -45,17 +45,21 @@
         that: chonk_worker.alias in (ct_runtime_chonkcpp_model_list.json.data | map(attribute='id') | list)
 
     - name: Optionally test a short text completion
+      vars:
+        chonk_test_body:
+          model: "{{ chonk_worker.alias }}"
+          messages: [{role: user, content: "Reply with OK only."}]
+          temperature: 0
+          max_tokens: 128
+          stream: false
+        chonk_nemo_options:
+          chat_template_kwargs: {reasoning_effort: low}
+          max_tokens: 512
       ansible.builtin.uri:
         url: "{{ ct_runtime_chonkcpp_api }}/v1/chat/completions"
         method: POST
         body_format: json
-        body:
-          model: "{{ chonk_worker.alias }}"
-          messages: [{role: user, content: "Reply with OK only."}]
-          reasoning_effort: "{{ 'none' if chonk_worker.source.family == 'nemochonk' else omit }}"
-          temperature: 0
-          max_tokens: 128
-          stream: false
+        body: "{{ chonk_test_body | combine(chonk_nemo_options if chonk_worker.source.family == 'nemochonk' else {}) }}"
         timeout: 120
       register: ct_runtime_chonkcpp_chat
       no_log: "{{ ct_runtime_chonkcpp_api_key | length > 0 }}"

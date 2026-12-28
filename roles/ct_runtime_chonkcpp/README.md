@@ -235,7 +235,7 @@ All names in the table use the `ct_runtime_chonkcpp_` prefix.
 | `bind_host`, `port` | `127.0.0.1`, 8320 | IPv4 HTTP listener. |
 | `served_model_name`, `api_key` | `nemochonk-nano`, empty | OpenAI model ID and optional bearer token. |
 | `readiness_retries`, `readiness_delay` | 120, 5 | Model load retries and interval in seconds. |
-| `test_generation` | false | Optional short chat probe. Enabled in the example. |
+| `test_generation` | false | Optional chat probe requiring nonempty content. For NemoChonk it sends `chat_template_kwargs.reasoning_effort=low` and allows up to 512 tokens including reasoning. Other families retain the 128-token probe. These settings apply only to this check. |
 
 ## Verify
 
