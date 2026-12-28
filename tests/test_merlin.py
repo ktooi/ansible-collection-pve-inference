@@ -20,6 +20,57 @@ ROOT = Path(__file__).resolve().parents[1]
 ROLE = ROOT / 'roles/ct_runtime_merlin'
 EXAMPLE = ROOT / 'examples/merlin/nemochonk-nano-512k.yml'
 INSPECT = runpy.run_path(str(ROLE / 'files/snapshot.py'))['inspect']
+PREPARE = runpy.run_path(str(ROLE / 'files/install.py'))['prepare']
+
+
+class InstallerTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.tree = self.root / 'checkout'
+        self.venv = self.tree / 'venv'
+        self.venv.mkdir(parents=True)
+        self.cfg = self.venv / 'pyvenv.cfg'
+        self.cfg.write_text('uv = 0.11.29\n')
+
+    def test_recovery_preserves_each_attempt_and_cache(self):
+        cache = self.root / '.cache/uv'
+        cache.mkdir(parents=True)
+        (cache / 'wheel').write_text('cached')
+        with self.assertRaisesRegex(ValueError, 'Existing venv'):
+            PREPARE(self.tree, False)
+        original = self.cfg.stat().st_ino
+        PREPARE(self.tree, True)
+        self.assertFalse(self.venv.exists())
+        saved, = self.root.glob('.partial-*/venv/pyvenv.cfg')
+        self.assertEqual(saved.stat().st_ino, original)
+        PREPARE(self.tree, False)
+        self.venv.mkdir()
+        self.cfg.write_text('uv = 0.11.29\n')
+        PREPARE(self.tree, True)
+        self.assertEqual(len(list(self.root.glob('.partial-*/venv'))), 2)
+        self.assertEqual((cache / 'wheel').read_text(), 'cached')
+
+    def test_never_move_an_installed_unknown_or_linked_environment(self):
+        for path in ('.build-source', '.build-products', '.build-products.sha256',
+                     '.merlin-runtime-access', 'venv/bin/merlin', 'venv/bin/vllm'):
+            marker = self.tree / path
+            marker.parent.mkdir(exist_ok=True)
+            marker.touch()
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                PREPARE(self.tree, True)
+            marker.unlink()
+        self.cfg.write_text('home = /usr/bin\n')
+        with self.assertRaises(ValueError):
+            PREPARE(self.tree, True)
+        other = self.root / 'other'
+        self.venv.rename(other)
+        (other / 'pyvenv.cfg').write_text('uv = 0.11.29\n')
+        self.venv.symlink_to(other)
+        with self.assertRaises(ValueError):
+            PREPARE(self.tree, True)
+        self.assertFalse(list(self.root.glob('.partial-*')))
 
 
 class SnapshotTests(unittest.TestCase):
@@ -162,6 +213,8 @@ class MerlinRoleTests(unittest.TestCase):
         self.assertIn('P2P=off', unit)
         self.assertIn('User=merlin\n', unit)
         self.assertIn('UnsetEnvironment=VLLM_API_KEY', unit)
+        self.assertNotIn('UV_CONCURRENT_DOWNLOADS', unit)
+        self.assertNotIn('UV_HTTP_TIMEOUT', unit)
         self.assertIn('-t nfs,nfs4 -O ro', unit)
         self.assertLess(unit.index('findmnt'), unit.index('snapshot.py'))
         self.assertLess(unit.index('snapshot.py'), unit.index('ExecStart='))
@@ -186,6 +239,8 @@ class MerlinRoleTests(unittest.TestCase):
 
     def test_reject_unsafe_settings(self):
         for field, value in [('gpu_ids', [0, 0, 1, 2]), ('max_num_seqs', 9), ('context', 1048577),
+                             ('uv_concurrent_downloads', 0), ('uv_http_timeout', -1),
+                             ('recover_incomplete_venv', 'false'),
                              ('bind_host', '0.0.0.0'), ('model_dir', '/mnt/models/../private'),
                              ('install_dns', 'unknown'), ('api_key', 'example-only-secret\nOTHER=unsafe')]:
             with self.subTest(field=field):

@@ -15,6 +15,14 @@
     group: merlin
     mode: '0750'
 
+- name: Install the first-install guard outside the build account's home
+  ansible.builtin.copy:
+    src: install.py
+    dest: /etc/merlin/install.py
+    owner: root
+    group: root
+    mode: '0644'
+
 - name: Manage the versioned checkout and Python environment
   become: true
   become_user: merlin-build
@@ -24,7 +32,8 @@
     UV_SYSTEM_CERTS: "true"
     UV_NO_CONFIG: "1"
     UV_PYTHON_DOWNLOADS: never
-    UV_HTTP_TIMEOUT: "180"
+    UV_CONCURRENT_DOWNLOADS: "{{ ct_runtime_merlin_uv_concurrent_downloads | string }}"
+    UV_HTTP_TIMEOUT: "{{ ct_runtime_merlin_uv_http_timeout | string }}"
     UV_CACHE_DIR: "{{ ct_runtime_merlin_root }}/.cache/uv"
     HF_HUB_OFFLINE: "1"
     VLLM_NO_USAGE_STATS: "1"
@@ -116,23 +125,33 @@
             remote_src: true
             include: [uv-x86_64-unknown-linux-gnu/uv]
 
-        - name: Avoid overwriting an incomplete virtual environment
-          ansible.builtin.stat:
-            path: "{{ ct_runtime_merlin_tree }}/venv"
-          register: ct_runtime_merlin_previous
-
-        - name: Require a fresh virtual environment path
+        - name: Only allow explicit recovery while the server is stopped
           ansible.builtin.assert:
-            that: not ct_runtime_merlin_previous.stat.exists
-            fail_msg: Inspect and move the incomplete venv aside before retrying the install.
+            that: ct_runtime_merlin_running.stdout | trim in ['inactive', 'failed', 'unknown']
+            fail_msg: Check merlin.service before requesting recovery of a partial environment.
+          when: ct_runtime_merlin_recover_incomplete_venv
 
         - name: Install the release wheel and the hash-locked dependency set
           ansible.builtin.command:
             chdir: "{{ ct_runtime_merlin_tree }}"
-            argv: [/bin/bash, release/install-env.sh, "{{ ct_runtime_merlin_tree }}/venv"]
+            argv:
+              - /usr/bin/flock
+              - --nonblock
+              - .
+              - /usr/bin/python3
+              - -I
+              - -B
+              - /etc/merlin/install.py
+              - "{{ 'recover' if ct_runtime_merlin_recover_incomplete_venv else 'install' }}"
           environment:
             MERLIN_WHEEL: "{{ ct_runtime_merlin_root }}/{{ ct_runtime_merlin_wheel }}"
+          register: ct_runtime_merlin_install
           notify: Restart Merlin
+
+        - name: Report any saved partial environment
+          ansible.builtin.debug:
+            msg: "{{ ct_runtime_merlin_install.stdout_lines | select('match', '^Saved partial venv ') | list }}"
+          when: ct_runtime_merlin_recover_incomplete_venv
 
     - name: Check the active source, dependency versions, FlashInfer patch and compiled products
       ansible.builtin.command:

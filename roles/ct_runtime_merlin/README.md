@@ -69,6 +69,9 @@ See [defaults](defaults/main.yml). Each suffix below has the prefix `ct_runtime_
 | `supplementary_groups` | `[]` | Existing guest GPU groups to append to the service account |
 | `install_free_gib` | 16 | Minimum free space for first install |
 | `install_dns` | `system` | Inherit resolver settings, or set `tcp` or `single-request-reopen` for installation only |
+| `uv_concurrent_downloads` | 2 | Maximum simultaneous uv downloads during installation |
+| `uv_http_timeout` | 600 | HTTP read timeout for uv in seconds |
+| `recover_incomplete_venv` | `false` | On an explicit retry, preserve a partial uv environment and create a fresh one |
 | `model_mount`, `model_dir` | `/mnt/models`, snapshot under `huggingface.co/mistralai/` | Dedicated mount and full model directory |
 | `verify_model_hash` | `true` | Read and hash existing files on deployment. Disabling skips the full read and retains size and access checks |
 | `download_models`, `mirror_url` | `false`, empty | Optional local repair from a mirror directory URL containing all seven files |
@@ -110,9 +113,34 @@ two attempts. Use fully qualified names for any required proxies. These
 settings apply to clients using the system resolver during engine installation.
 They leave the CT's DNS files, NFS, model checks and systemd service unchanged.
 
-Inspect an interrupted install and move any partial venv aside before retrying.
+### Interrupted dependency downloads
+
+After `SOURCE OK` and `WHEEL OK`, a timeout while reading a package body
+can leave a virtual environment without an install receipt. The upstream
+installer requires a fresh path. Check free space in the CT and on its
+backing pool, and confirm that the previous install has exited and the
+service is stopped. To retry on a slow link, add this **one-time** option to
+the original playbook invocation. Use JSON so the values retain their types.
+
+```bash
+-e '{"ct_runtime_merlin_recover_incomplete_venv":true,"ct_runtime_merlin_uv_concurrent_downloads":1}'
+```
+
+The installer locks the checkout and moves the partial directory to
+`/opt/merlin/.partial-<commit-prefix>-<unique>/venv` before starting again.
+It leaves the persistent uv cache intact. Previously cached packages can be
+reused and incomplete downloads may start over. The upstream lock and hash
+checks still apply. The role never removes the saved copy. Review it after
+verifying the service.
+
+The default refuses to replace an existing environment. Recovery requires
+an installer-owned uv environment and refuses symlinks, mount points, build
+receipts and installed launchers. Existing completed installations follow
+the normal verification path. Inspect other failures manually.
 Treat native binaries and dependencies as trusted code. Check hashes and
 review changes again when updating the [release pins](vars/main.yml).
+
+### Runtime supervision
 
 Both [shared probes](../ct_runtime_supervision/README.md) are enabled.
 Allow time for JIT compilation on first boot. Inspect

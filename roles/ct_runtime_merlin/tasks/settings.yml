@@ -25,6 +25,14 @@
     that: ct_runtime_merlin_install_dns in ['system', 'tcp', 'single-request-reopen']
     fail_msg: Use system, tcp or single-request-reopen for ct_runtime_merlin_install_dns.
 
+- name: Validate dependency download and recovery settings
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_merlin_uv_concurrent_downloads is integer and ct_runtime_merlin_uv_concurrent_downloads > 0
+      - ct_runtime_merlin_uv_http_timeout is integer and ct_runtime_merlin_uv_http_timeout > 0
+      - ct_runtime_merlin_recover_incomplete_venv is boolean
+    fail_msg: Use positive integers for uv download concurrency and HTTP timeout, and a boolean for venv recovery.
+
 - name: Check listener, model alias and API probe settings
   ansible.builtin.assert:
     that:
