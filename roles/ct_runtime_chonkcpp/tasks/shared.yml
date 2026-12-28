@@ -1,0 +1,57 @@
+---
+- name: Install the optional chonk.cpp API key outside the unit
+  ansible.builtin.copy:
+    content: "{{ ct_runtime_chonkcpp_api_key }}\n"
+    dest: "{{ ct_runtime_chonkcpp_install_dir }}/api-key"
+    owner: root
+    group: "{{ ct_runtime_chonkcpp_group }}"
+    mode: '0640'
+  no_log: true
+  diff: false
+  when: ct_runtime_chonkcpp_api_key | length > 0
+  register: ct_runtime_chonkcpp_key
+
+- name: Install the model mount guard outside shared storage
+  ansible.builtin.copy:
+    src: preflight.py
+    dest: "{{ ct_runtime_chonkcpp_install_dir }}/preflight.py"
+    owner: root
+    group: root
+    mode: '0644'
+  register: ct_runtime_chonkcpp_guard
+
+- name: Find the optional local routing service
+  ansible.builtin.stat:
+    path: /etc/systemd/system/pve-inference-lb-chonkcpp.service
+  register: ct_runtime_chonkcpp_router
+
+- name: Prepare the frontend and release obsolete routes before reassigning ports
+  ansible.builtin.include_tasks: routing.yml
+  vars:
+    chonk_router_phase: prepare
+  when: ct_runtime_chonkcpp_router.stat.exists or ct_runtime_chonkcpp_load_balancer.enabled | default(false)
+
+- name: Identify managed units including the previous singleton
+  ansible.builtin.find:
+    paths: /etc/systemd/system
+    patterns: "{{ item.pattern }}"
+    contains: "{{ item.marker }}"
+    file_type: file
+  loop:
+    - pattern: 'chonkcpp@*.service'
+      marker: '^# Managed by ktooi[.]pve_inference[.]ct_runtime_chonkcpp$'
+    - pattern: "{{ ct_runtime_chonkcpp_service_name }}"
+      marker: '^# GGUF SHA-256 \['
+  register: ct_runtime_chonkcpp_units
+
+- name: Record owned systemd units
+  ansible.builtin.set_fact:
+    ct_runtime_chonkcpp_managed: >-
+      {{ ct_runtime_chonkcpp_units.results | map(attribute='files') | flatten
+         | map(attribute='path') | map('basename') | list }}
+
+- name: Retire disabled or removed workers without deleting model data
+  ansible.builtin.include_tasks: retire.yml
+  loop: "{{ ct_runtime_chonkcpp_managed | difference(ct_runtime_chonkcpp_plan.workers | map(attribute='service')) }}"
+  loop_control:
+    loop_var: chonk_retired

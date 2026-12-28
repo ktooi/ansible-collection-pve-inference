@@ -1,0 +1,53 @@
+---
+- name: Validate the router identifier and supported options
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_load_balancer_name is match('^[a-z][a-z0-9_-]{0,22}\Z')
+      - ct_runtime_load_balancer_config is mapping
+      - ct_runtime_load_balancer_config.keys() | difference(ct_runtime_load_balancer_defaults.keys()) | length == 0
+      - ct_runtime_load_balancer_policy.enabled is boolean
+
+- name: Validate the optional shared bearer key
+  ansible.builtin.assert:
+    that: ct_runtime_load_balancer_api_key is string and ct_runtime_load_balancer_api_key is match('^[A-Za-z0-9._~-]*\Z')
+  no_log: true
+
+- name: Check frontend and backend routing
+  when: ct_runtime_load_balancer_policy.enabled
+  vars:
+    router: "{{ ct_runtime_load_balancer_policy }}"
+    check: "{{ ct_runtime_load_balancer_policy.health_check }}"
+    backends: "{{ ct_runtime_load_balancer_backends }}"
+    address_pattern: '^([0-9]{1,3}[.]){3}[0-9]{1,3}\Z'
+  block:
+    - name: Require a bounded JSON listener with a valid health policy
+      ansible.builtin.assert:
+        that:
+          - router.bind_host is match(address_pattern) and router.bind_host.split('.') | map('int') | max < 256
+          - router.port is integer and 1024 <= router.port <= 65535
+          - router.strategy in ['consistent_hash', 'least_connections']
+          - router.fallback_strategy == 'least_connections'
+          - router.affinity_header is match('^[A-Za-z][A-Za-z0-9-]{0,126}\Z')
+          - router.max_request_mib is integer and 1 <= router.max_request_mib <= 256
+          - router.read_timeout is integer and router.read_timeout > 0
+          - check is mapping and check.keys() | difference(ct_runtime_load_balancer_defaults.health_check.keys()) | length == 0
+          - check.path is match('^/[A-Za-z0-9_/-]*\Z')
+          - check.interval is integer and check.interval > 0
+          - check.failures is integer and check.failures > 0
+          - check.timeout is integer and check.timeout > 0
+          - backends is sequence and backends is not string and backends is not mapping and backends | length > 0
+
+    - name: Require distinct workers and exclude the frontend port
+      ansible.builtin.assert:
+        that:
+          - backend is mapping and backend.keys() | sort == ['host', 'model', 'name', 'port']
+          - backend.name is string and backend.name is match('^[A-Za-z0-9][A-Za-z0-9_.-]*\Z')
+          - backend.model is string and backend.model is match('^[A-Za-z0-9][A-Za-z0-9_./-]*\Z')
+          - backend.host is match(address_pattern) and backend.host.split('.') | map('int') | max < 256
+          - backend.host != '0.0.0.0'
+          - backend.port is integer and 1 <= backend.port <= 65535 and backend.port != router.port
+          - backends | selectattr('name', 'equalto', backend.name) | list | length == 1
+          - backends | selectattr('host', 'equalto', backend.host) | selectattr('port', 'equalto', backend.port) | list | length == 1
+      loop: "{{ backends }}"
+      loop_control:
+        loop_var: backend

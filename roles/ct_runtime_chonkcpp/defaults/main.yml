@@ -46,3 +46,10 @@ ct_runtime_chonkcpp_api_key: ""
 ct_runtime_chonkcpp_readiness_retries: 120
 ct_runtime_chonkcpp_readiness_delay: 5
 ct_runtime_chonkcpp_test_generation: false
+
+# null retains the original singleton. Named instances reference shared model definitions.
+ct_runtime_chonkcpp_model_family: nemochonk
+ct_runtime_chonkcpp_models: {}
+ct_runtime_chonkcpp_instances: null
+ct_runtime_chonkcpp_load_balancer:
+  enabled: false

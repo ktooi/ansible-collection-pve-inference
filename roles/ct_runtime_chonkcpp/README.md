@@ -1,9 +1,9 @@
 # ct_runtime_chonkcpp
 
 Serve text chat with [V3sr/chonk.cpp v2.4.2](https://github.com/V3sr/chonk.cpp/tree/v2.4.2)
-and a single-file NemoChonk Nano GGUF. The upstream launcher configures a
+and compatible GGUF models. The upstream launcher configures a
 patched llama-server, keeps experts in host memory and caches hot experts
-on one selected NVIDIA GPU. The resulting API supports OpenAI clients.
+on one selected NVIDIA GPU per worker. The resulting API supports OpenAI clients.
 
 **GPU acceptance pending.** The [upstream Linux measurements](https://github.com/V3sr/chonk.cpp/blob/v2.4.2/docs/LINUX.md)
 report 101.90–102.99 decode tokens/s with MTP-2, 16K context and an RTX 3090.
@@ -90,6 +90,82 @@ ct_runtime_chonkcpp_model:
   sha256: f4a6c4bd3ba7295386db7d239c503aa6d2787b4f3acfbf7e5b8bb3540a64869f
 ```
 
+## Named workers
+
+Use [instances.yml](../../examples/chonkcpp/instances.yml) with the same
+runtime playbook for two Nano replicas and one Qwen4 worker. Remove the
+Qwen4 entry under `instances` for a two-GPU Nano pool. To run a different
+model on each of two GPUs, remove the second Nano replica and adjust
+`gpu_index` on Qwen4. Unused model declarations do not trigger downloads.
+A minimal pair sharing the default pre-staged weights looks like this.
+
+```yaml
+ct_runtime_chonkcpp_models:
+  nano:
+    model: "{{ ct_runtime_chonkcpp_model }}"
+ct_runtime_chonkcpp_instances:
+  - {name: first, model_ref: nano, gpu_index: 0, port: 8331}
+  - {name: second, model_ref: nano, gpu_index: 1, port: 8332}
+ct_runtime_chonkcpp_load_balancer:
+  enabled: true
+  port: 8320
+```
+
+- Each active worker requires a unique name, CUDA ordinal and TCP port.
+  `model_ref` selects a named model. `served_model_name` defaults to that
+  reference. Replicas using the same public ID must share the same reference,
+  family and per-slot context. The example above serves `nano`.
+- Worker overrides include `model_family`, `gpu_index`, `vram_tier`,
+  `context`, `parallel`, `ubatch`, `cache_mib`, `bind_host` and `port`.
+  Omitted tuning and listener settings inherit the top-level values.
+  Each process has its own slots and KV cache.
+- Each entry in `models` contains a target `model` mapping. Set
+  `model_family` to a launcher family such as `nemochonk`, `qwen4-moe`,
+  `deepseek-moe`, `glm-loop`, `mixtral` or `generic`. The launcher must
+  support the actual model architecture and quantization.
+  `model_dir` and `mirror_url` default to the shared settings. Explicitly set
+  `download_models: true` using the role prefix when using only per-model
+  mirrors. Prefer a verified, read-only [NFS mount](../../examples/model-nfs/README.md).
+- For ordinary numbered GGUF splits, use part one as `model` and list the
+  remaining files in order under `shards`. The [Qwen4 conversion](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF)
+  uses the separate `host_table` mapping for its Engram file in place of
+  part two. Supply a matching `draft` mapping to enable speculative decoding
+  for that model. The singleton `mtp` switch only applies to singleton mode.
+- Each referenced model is checked and staged once. The space check counts
+  all missing or damaged files plus one reserve. The cgroup RAM estimate
+  counts each worker's files plus 1 GiB, including replicas. The three
+  workers in the example need about 148 GiB by this estimate. Budget
+  additional memory for runtime overhead.
+- Named services are `chonkcpp@<name>.service`. Each gets its own manifest,
+  API readiness checks and optional CUDA probe and watchdog. This list
+  describes the desired deployment. Set `enabled: false` on one entry or
+  omit it to retire that service and its probes. Empty lists are rejected.
+  To return to singleton mode remove both the list and the model map and
+  disable the router. Keep a custom singleton `service_name` during migration
+  so the role can locate the previous unit. Model files remain on disk.
+- Schedule a maintenance window when changing assignments. The role stops
+  retired and changed workers before starting replacements. Changes to
+  shared credentials or the bundle affect every worker. If readiness fails,
+  correct the failed configuration and reapply the complete declaration.
+
+### Routing and verification
+
+Keep the worker listeners on loopback. The optional
+[router](../ct_runtime_load_balancer/README.md) exposes one API and inherits
+the shared `ct_runtime_chonkcpp_api_key`. Use the JSON `model` to select a
+pool. The same `X-OpenCode-Session-Id` normally reaches the same healthy
+replica. Clients that omit it use least connections. To group related
+sessions, configure `affinity_header: X-Session-Affinity` and have the
+client send the same value across those requests. The router forwards conversation content unchanged. See [ADR-013](../../adr/adr-013-chonkcpp-instances.md).
+
+With the full example and no API key, check the router and each backend.
+
+```bash
+curl -fsS http://127.0.0.1:8320/v1/models
+for port in 8331 8332 8333; do curl -fsS "http://127.0.0.1:$port/health"; done
+systemctl status chonkcpp@nano-a chonkcpp@nano-b chonkcpp@qwen-a pve-inference-lb-chonkcpp
+```
+
 ## Deploy
 
 From a collection checkout on the controller's Ansible collections path,
@@ -132,6 +208,9 @@ All names in the table use the `ct_runtime_chonkcpp_` prefix.
 
 | Suffix | Default | Purpose |
 |---|---|---|
+| `instances`, `models` | null, `{}` | Optional desired workers and shared model declarations. |
+| `model_family` | `nemochonk` | Default launcher family. |
+| `load_balancer` | `{enabled: false}` | Optional shared HTTP frontend. |
 | `user`, `group`, `home` | `chonkcpp`, `chonkcpp`, `/var/lib/chonkcpp` | Dedicated service account and working directory. |
 | `supplementary_groups` | `[]` | Additional existing GPU access groups. |
 | `service_name`, `install_dir` | `chonkcpp.service`, `/opt/chonkcpp` | Dedicated systemd unit and root-owned installation. |
@@ -146,7 +225,7 @@ All names in the table use the `ct_runtime_chonkcpp_` prefix.
 | `nfs_mount_in_ct` | false | Provision NFS in the CT. Otherwise use a pre-mounted filesystem or the PVE play. |
 | `nfs_read_only`, `nfs_version` | true, `"4.1"` | NFS access mode and protocol for managed mounts. Writes require read-write access. |
 | `storage_reserve_gib` | 5 | Additional free space for transfers. |
-| `gpu_index`, `vram_tier` | 0, `24GB` | One CT-visible GPU in PCI bus order and card tier (12GB, 16GB, 24GB, 32GB, 48GB). The tier tunes the launcher without enforcing a memory cap. |
+| `gpu_index`, `vram_tier` | 0, `24GB` | One CT-visible GPU in PCI bus order and card tier (8GB, 10GB, 12GB, 16GB, 24GB, 32GB, 48GB, 96GB). The tier tunes the launcher without enforcing a memory cap. |
 | `context`, `parallel` | 524288, 1 | Total context budget and number of slots. Use a single slot for the full 512K trial. |
 | `ubatch`, `cache_mib` | 512, 0 | Physical microbatch and MoE expert cache in MiB. Zero enables automatic sizing. |
 | `mtp` | false | Enable the separate MTP draft for speculative decoding. |

@@ -1,0 +1,12 @@
+---
+- name: Enable each worker and reload changed shared resources or repaired models
+  ansible.builtin.systemd_service:
+    name: "{{ chonk_worker.service }}"
+    enabled: true
+    state: >-
+      {{ 'restarted' if ct_runtime_chonkcpp_groups.changed or ct_runtime_chonkcpp_bundle_install.changed
+         or ct_runtime_chonkcpp_guard.changed or ct_runtime_chonkcpp_key.changed
+         or ct_runtime_chonkcpp_pending[chonk_worker.source.ref] else 'started' }}
+
+- name: Check this worker's model and API
+  ansible.builtin.import_tasks: readiness.yml

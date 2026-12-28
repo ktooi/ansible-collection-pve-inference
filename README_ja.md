@@ -628,11 +628,16 @@ CT 内の直接マウントを選べます。モデルのパスは各 Role の�
 
 ## chonk.cpp
 
-[chonk.cpp Role](roles/ct_runtime_chonkcpp/README.md) は NVIDIA GPU 1 枚とホスト RAM を使い、
+[chonk.cpp Role](roles/ct_runtime_chonkcpp/README.md) はプロセスごとに NVIDIA GPU 1 枚とホスト RAM を使い、
 NemoChonk Nano の GGUF を OpenAI 互換 API で配信します。
 [512K の設定例](examples/chonkcpp/nemochonk-nano-512k.yml) は V3sr が変換した
 Q8_0-MXFP4 を使用します。Mistral 公式の safetensors は直接読み込めません。
 専用マウントと PVE 側の空き容量を確認してください。GPU 実機での検証は未完了です。
+
+[複数 GPU の設定例](examples/chonkcpp/instances.yml) では、同じ CT に NemoChonk Nano を 2 プロセス、Qwen4 を 1 プロセス配置します。
+各プロセスに専用の systemd サービスを作り、GPU の起動前検査や監視を個別に実行できます。
+[オプションのルーター](roles/ct_runtime_load_balancer/README.md) を有効にすると、モデル ID で振り分けた後、
+同じセッションの要求を原則として同じレプリカに送ります。
 
 [NFS の設定手順](examples/chonkcpp/README.md) に沿って、PVE からの bind mount と
 CT 内での直接マウントを選択できます。GGUF の取得と SHA-256 検査は個別に切り替えられます。

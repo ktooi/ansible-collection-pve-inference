@@ -109,3 +109,6 @@ ct_runtime_supervision:
 
 Removing the mapping alone leaves previously managed files in place on
 opt-in runtimes. Disable supervision before renaming or retiring a service.
+The chonk.cpp role calls `tasks_from: retire` automatically for workers
+removed from its deployment. That task removes only managed probes, timers
+and drop-ins for the specified unit in the default supervision directory.

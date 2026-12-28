@@ -8,6 +8,10 @@
     tasks_from: validate
   vars:
     ct_runtime_supervision_target: "{{ ct_runtime_chonkcpp_supervision }}"
+  loop: "{{ ct_runtime_chonkcpp_plan.workers | default([{}]) }}"
+  loop_control:
+    loop_var: chonk_worker
+    label: "{{ chonk_worker.name | default('default') }}"
   when: ct_runtime_supervision is defined
 
 - name: Prepare shared NFS model storage when configured
@@ -53,7 +57,7 @@
         groups: "{{ ct_runtime_chonkcpp_supplementary_groups }}"
         append: true
       when: ct_runtime_chonkcpp_supplementary_groups | length > 0
-      notify: Restart chonk.cpp
+      register: ct_runtime_chonkcpp_groups
 
     - name: Mount the export directly in a mount-capable CT when requested
       ansible.builtin.include_role:
@@ -71,9 +75,10 @@
           - python3
           - -I
           - "-"
+          - --plan
           - "{{ ct_runtime_chonkcpp_model_mount }}"
-          - "{{ ct_runtime_chonkcpp_model_dir }}"
-          - "{{ ct_runtime_chonkcpp_files | to_json }}"
+          - "{{ ct_runtime_chonkcpp_plan.sources | to_json }}"
+          - "{{ ct_runtime_chonkcpp_plan.workers | map(attribute='source.ref') | list | to_json }}"
           - "{{ ct_runtime_chonkcpp_storage_reserve_gib }}"
           - "{{ ct_runtime_chonkcpp_nfs_src }}"
           - "{{ ct_runtime_chonkcpp_download_models | to_json }}"
@@ -85,14 +90,59 @@
       changed_when: false
       register: ct_runtime_chonkcpp_storage
 
-    - name: Install and probe the pinned chonk.cpp release
+    - name: Record missing or damaged files by model
+      ansible.builtin.set_fact:
+        ct_runtime_chonkcpp_reload: false
+        ct_runtime_chonkcpp_pending: "{{ ct_runtime_chonkcpp_storage.stdout | from_json }}"
+
+    - name: Install the pinned release once
       ansible.builtin.import_tasks: install.yml
 
-    - name: Stage the selected GGUF files
-      ansible.builtin.import_tasks: models.yml
+    - name: Probe all selected GPUs and launcher arguments before any model transfer
+      ansible.builtin.include_tasks: probe.yml
+      loop: "{{ ct_runtime_chonkcpp_plan.workers }}"
+      loop_control:
+        loop_var: chonk_worker
+        label: "{{ chonk_worker.name }}"
 
-    - name: Configure and start chonk.cpp
-      ansible.builtin.import_tasks: service.yml
+    - name: Stage each referenced model once
+      ansible.builtin.include_tasks: models.yml
+      loop: "{{ ct_runtime_chonkcpp_plan.sources }}"
+      loop_control:
+        loop_var: chonk_source
+        label: "{{ chonk_source.ref }}"
 
-    - name: Check the loaded model and API
-      ansible.builtin.import_tasks: readiness.yml
+    - name: Prepare shared files and release retired listeners
+      ansible.builtin.import_tasks: shared.yml
+
+    - name: Configure workers and release changed GPU and port assignments before starting replacements
+      ansible.builtin.include_tasks: service.yml
+      loop: "{{ ct_runtime_chonkcpp_plan.workers }}"
+      loop_control:
+        loop_var: chonk_worker
+        label: "{{ chonk_worker.name }}"
+
+    - name: Load new and changed worker definitions
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: ct_runtime_chonkcpp_reload
+
+    - name: Start each instance and verify its API
+      ansible.builtin.include_tasks: start.yml
+      loop: "{{ ct_runtime_chonkcpp_plan.workers }}"
+      loop_control:
+        loop_var: chonk_worker
+        label: "{{ chonk_worker.name }}"
+
+    - name: Remove the unused managed key when API authentication is disabled
+      ansible.builtin.file:
+        path: "{{ ct_runtime_chonkcpp_install_dir }}/api-key"
+        state: absent
+      when: ct_runtime_chonkcpp_api_key | length == 0
+      diff: false
+
+    - name: Publish the verified model pools
+      ansible.builtin.include_tasks: routing.yml
+      vars:
+        chonk_router_phase: start
+      when: ct_runtime_chonkcpp_load_balancer.enabled | default(false)

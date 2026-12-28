@@ -1,0 +1,34 @@
+---
+- name: Validate the routing declaration
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Find the installed routing service
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ ct_runtime_load_balancer_unit }}"
+  register: ct_runtime_load_balancer_installed
+
+- name: Stage the router before changing any listeners
+  ansible.builtin.include_tasks: install.yml
+  when: ct_runtime_load_balancer_policy.enabled and not ansible_check_mode
+
+- name: Retire a previously enabled router
+  when: not ct_runtime_load_balancer_policy.enabled and ct_runtime_load_balancer_installed.stat.exists and not ansible_check_mode
+  block:
+    - name: Stop the router and disable autostart
+      ansible.builtin.systemd_service:
+        name: "{{ ct_runtime_load_balancer_unit }}"
+        state: stopped
+        enabled: false
+
+    - name: Remove the router configuration and unit
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ ct_runtime_load_balancer_dir }}/config.json"
+        - "{{ ct_runtime_load_balancer_dir }}/router.py"
+        - "/etc/systemd/system/{{ ct_runtime_load_balancer_unit }}"
+
+    - name: Reload systemd after removing the router
+      ansible.builtin.systemd_service:
+        daemon_reload: true

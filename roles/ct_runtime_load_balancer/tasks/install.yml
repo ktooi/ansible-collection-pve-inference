@@ -1,0 +1,69 @@
+---
+- name: Install distribution aiohttp for the streaming proxy
+  ansible.builtin.apt:
+    name: python3-aiohttp
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create an isolated router group
+  ansible.builtin.group:
+    name: "{{ ct_runtime_load_balancer_user }}"
+    system: true
+
+- name: Create a non-login router account
+  ansible.builtin.user:
+    name: "{{ ct_runtime_load_balancer_user }}"
+    group: "{{ ct_runtime_load_balancer_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Create the root-controlled router directory
+  ansible.builtin.file:
+    path: "{{ ct_runtime_load_balancer_dir }}"
+    state: directory
+    owner: root
+    group: "{{ ct_runtime_load_balancer_user }}"
+    mode: '0750'
+
+- name: Install the routing program
+  ansible.builtin.copy:
+    src: router.py
+    dest: "{{ ct_runtime_load_balancer_dir }}/router.py"
+    owner: root
+    group: root
+    mode: '0644'
+  register: ct_runtime_load_balancer_program
+
+- name: Install the private pool configuration
+  ansible.builtin.copy:
+    content: >-
+      {{ dict(policy=ct_runtime_load_balancer_policy, backends=ct_runtime_load_balancer_backends,
+              api_key=ct_runtime_load_balancer_api_key) | to_nice_json }}
+    dest: "{{ ct_runtime_load_balancer_dir }}/config.json"
+    owner: root
+    group: "{{ ct_runtime_load_balancer_user }}"
+    mode: '0640'
+  no_log: true
+  diff: false
+  register: ct_runtime_load_balancer_file
+
+- name: Install the systemd unit
+  ansible.builtin.template:
+    src: router.service.j2
+    dest: "/etc/systemd/system/{{ ct_runtime_load_balancer_unit }}"
+    owner: root
+    group: root
+    mode: '0644'
+  register: ct_runtime_load_balancer_service
+
+- name: Take stale routes offline before a worker port can be reused for a different model
+  ansible.builtin.systemd_service:
+    name: "{{ ct_runtime_load_balancer_unit }}"
+    daemon_reload: true
+    enabled: false
+    state: stopped
+  when:
+    - ct_runtime_load_balancer_installed.stat.exists
+    - ct_runtime_load_balancer_program.changed or ct_runtime_load_balancer_file.changed or ct_runtime_load_balancer_service.changed

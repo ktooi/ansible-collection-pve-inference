@@ -29,20 +29,20 @@
     - name: Check context per slot, parallelism and active GGUF
       ansible.builtin.assert:
         that:
-          - ct_runtime_chonkcpp_props.json.total_slots == ct_runtime_chonkcpp_parallel
-          - ct_runtime_chonkcpp_props.json.default_generation_settings.n_ctx >= ct_runtime_chonkcpp_context // ct_runtime_chonkcpp_parallel
-          - ct_runtime_chonkcpp_props.json.model_path == ct_runtime_chonkcpp_model_dir ~ '/' ~ ct_runtime_chonkcpp_model.name
+          - ct_runtime_chonkcpp_props.json.total_slots == chonk_worker.parallel
+          - ct_runtime_chonkcpp_props.json.default_generation_settings.n_ctx >= chonk_worker.context // chonk_worker.parallel
+          - ct_runtime_chonkcpp_props.json.model_path == chonk_worker.source.directory ~ '/' ~ chonk_worker.source.model.name
         fail_msg: The server reported a different model, slot count or smaller context. Check /props and the service journal.
 
     - name: Query the OpenAI model list
       ansible.builtin.uri:
         url: "{{ ct_runtime_chonkcpp_api }}/v1/models"
-      register: ct_runtime_chonkcpp_models
+      register: ct_runtime_chonkcpp_model_list
       no_log: "{{ ct_runtime_chonkcpp_api_key | length > 0 }}"
 
     - name: Confirm the configured model ID
       ansible.builtin.assert:
-        that: ct_runtime_chonkcpp_served_model_name in (ct_runtime_chonkcpp_models.json.data | map(attribute='id') | list)
+        that: chonk_worker.alias in (ct_runtime_chonkcpp_model_list.json.data | map(attribute='id') | list)
 
     - name: Optionally test a short text completion
       ansible.builtin.uri:
@@ -50,9 +50,9 @@
         method: POST
         body_format: json
         body:
-          model: "{{ ct_runtime_chonkcpp_served_model_name }}"
+          model: "{{ chonk_worker.alias }}"
           messages: [{role: user, content: "Reply with OK only."}]
-          reasoning_effort: none
+          reasoning_effort: "{{ 'none' if chonk_worker.source.family == 'nemochonk' else omit }}"
           temperature: 0
           max_tokens: 128
           stream: false

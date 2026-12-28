@@ -1,0 +1,18 @@
+---
+- name: Validate the retiring service name
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_supervision_service is match('^[a-zA-Z0-9][a-zA-Z0-9_.@-]*[.]service\Z')
+      - ct_runtime_supervision_target.directory is not defined
+
+- name: Disable the managed startup probe and watchdog before retiring the runtime
+  ansible.builtin.import_tasks: startup.yml
+  vars:
+    ct_runtime_supervision_gpu: false
+    ct_runtime_supervision_dropin: false
+
+- name: Disable the retiring worker's timer
+  ansible.builtin.import_tasks: watchdog.yml
+  vars:
+    ct_runtime_supervision_policy:
+      watchdog_enabled: false

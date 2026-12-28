@@ -18,12 +18,12 @@ def check_cpu():
         sys.exit("The chonk.cpp Linux x64 release needs AVX2, FMA, F16C and BMI2 on every CPU.")
 
 
-def check_limits(files, memory_max):
+def check_limits(files, memory_max, workers=1):
     # The CPU MoE launcher budgets the selected files plus 1 GiB.
     # MemAvailable at startup can reflect the host instead of the CT's hard limit.
     if memory_max.is_file():
         limit = memory_max.read_text().strip()
-        required = sum(item["size"] for item in files) + GIB
+        required = sum(item["size"] for item in files) + GIB * workers
         if limit.isdecimal() and int(limit) < required:
             sys.exit(f"CT memory.max is below the chonk.cpp RAM estimate of {required / GIB:.2f} GiB.")
 
@@ -64,7 +64,7 @@ def matches(path, item, verify_hash=True):
     return digest.hexdigest() == item["sha256"]
 
 
-def plan(mount, directory, files, reserve_gib, nfs_src="", download=True, verify_hash=True, read_only=True):
+def plan(mount, directory, files, reserve_gib, nfs_src="", download=True, verify_hash=True, read_only=True, reserved=0):
     verify_storage(mount, directory, nfs_src, read_only)
     pending = [f for f in files if not matches(directory / f["name"], f, verify_hash)]
     if pending:
@@ -76,7 +76,7 @@ def plan(mount, directory, files, reserve_gib, nfs_src="", download=True, verify
         if (nfs_src and read_only) or stats.f_flag & os.ST_RDONLY:
             sys.exit("Missing or corrupt GGUF on read-only storage. Verify the source copy.")
         free = stats.f_bavail * stats.f_frsize
-        needed = sum(f["size"] for f in pending) + reserve_gib * GIB
+        needed = sum(f["size"] for f in pending) + reserve_gib * GIB + reserved
         if free < needed:
             sys.exit(f"{mount} has {free / GIB:.2f} GiB free, needs {needed / GIB:.2f} GiB including reserve.")
     return [f["name"] for f in pending]
@@ -147,10 +147,22 @@ def main():
              settings["nfs_src"], download=False, verify_hash=False, read_only=settings["read_only"])
         return
     check_cpu()
-    files = json.loads(sys.argv[3])
-    check_limits(files, Path("/sys/fs/cgroup/memory.max"))
-    print(json.dumps(plan(Path(sys.argv[1]), Path(sys.argv[2]), files, int(sys.argv[4]),
-                          sys.argv[5], json.loads(sys.argv[6]), json.loads(sys.argv[7]), json.loads(sys.argv[8]))))
+    if sys.argv[1] != "--plan":
+        sys.exit("Expected --plan, --download or --start.")
+    mount = Path(sys.argv[2])
+    sources = {s["ref"]: s for s in json.loads(sys.argv[3])}
+    refs = json.loads(sys.argv[4])
+    # Budget RAM for independent processes, disk for unique files.
+    files = [item for ref in refs for item in sources[ref]["files"]]
+    check_limits(files, Path("/sys/fs/cgroup/memory.max"), len(refs))
+    pending = {}
+    reserved = 0
+    for ref, source in sources.items():
+        pending[ref] = plan(mount, Path(source["directory"]), source["files"], int(sys.argv[5]),
+                            sys.argv[6], json.loads(sys.argv[7]), json.loads(sys.argv[8]),
+                            json.loads(sys.argv[9]), reserved)
+        reserved += sum(f["size"] for f in source["files"] if f["name"] in pending[ref])
+    print(json.dumps(pending))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,5 @@
+---
+ct_runtime_load_balancer_policy: "{{ ct_runtime_load_balancer_defaults | combine(ct_runtime_load_balancer_config, recursive=true) }}"
+ct_runtime_load_balancer_user: "pve-lb-{{ ct_runtime_load_balancer_name }}"
+ct_runtime_load_balancer_unit: "pve-inference-lb-{{ ct_runtime_load_balancer_name }}.service"
+ct_runtime_load_balancer_dir: "/etc/pve-inference/lb-{{ ct_runtime_load_balancer_name }}"

@@ -32,7 +32,7 @@ def bundle():
     files = {
         "bin/llama-server": b"""#!/bin/sh
 [ "$CUDA_DEVICE_ORDER" = PCI_BUS_ID ] || exit 2
-[ "$1" = --list-devices ] && [ "$CUDA_VISIBLE_DEVICES" = 2 ] || exit 2
+[ "$1" = --list-devices ] && { [ "$CUDA_VISIBLE_DEVICES" = 2 ] || [ "$CUDA_VISIBLE_DEVICES" = 3 ]; } || exit 2
 echo '  CUDA0: fixture'
 """,
         "chonk_launch.py": b"""import sys
@@ -63,6 +63,8 @@ class ChonkTests(unittest.TestCase):
         self.web = {"/release.tar.gz": bundle(), "/model.gguf": b"GGUF target", "/mtp.gguf": b"GGUF draft"}
         self.calls = []
         self.context = 524288
+        self.alias = "nemochonk-nano"
+        self.filename = "model.gguf"
         fixture = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -93,10 +95,10 @@ class ChonkTests(unittest.TestCase):
                 elif not self.authorized():
                     self.send_error(401)
                 elif self.path == "/props":
-                    self.reply(dict(total_slots=1, model_path=str(fixture.model / "model.gguf"),
+                    self.reply(dict(total_slots=1, model_path=str(fixture.model / fixture.filename),
                                     default_generation_settings=dict(n_ctx=fixture.context)))
                 elif self.path == "/v1/models":
-                    self.reply({"data": [{"id": "nemochonk-nano"}]})
+                    self.reply({"data": [{"id": fixture.alias}]})
                 else:
                     self.send_error(404)
 
@@ -105,10 +107,11 @@ class ChonkTests(unittest.TestCase):
                 if not self.authorized():
                     return self.send_error(401)
                 data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                if self.path != "/v1/chat/completions" or data["model"] != "nemochonk-nano":
+                if self.path != "/v1/chat/completions" or data["model"] != fixture.alias:
                     return self.send_error(400)
                 self.reply({"choices": [{"message": {"content": "OK"}}]})
 
+        self.handler = Handler
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -132,6 +135,14 @@ class ChonkTests(unittest.TestCase):
         collection = self.root / "collections/ansible_collections/ktooi/pve_inference"
         role = collection / "roles/ct_runtime_chonkcpp"
         shutil.copytree(ROLE, role)
+        supervision = collection / "roles/ct_runtime_supervision"
+        shutil.copytree(ROOT / "roles/ct_runtime_supervision", supervision)
+        router = collection / "roles/ct_runtime_load_balancer"
+        shutil.copytree(ROOT / "roles/ct_runtime_load_balancer", router)
+        variables = router / "vars/main.yml"
+        variables.write_text(variables.read_text().replace("/etc/pve-inference", str(self.root)))
+        variables = supervision / "vars/main.yml"
+        variables.write_text(variables.read_text().replace("/etc/pve-inference", str(self.root / "probes")))
         shutil.copytree(ROOT / "roles/ct_model_artifacts", collection / "roles/ct_model_artifacts")
         (collection / "plugins").symlink_to(ROOT / "plugins")
         common = collection / "roles/ct_runtime_common/tasks"
@@ -147,14 +158,25 @@ class ChonkTests(unittest.TestCase):
                          .replace("/sys/fs/cgroup/memory.max", str(self.root / "memory.max"))
                          .replace("    verify_storage(mount, directory, nfs_src, read_only)", "    assert mount.is_dir()")
                          .replace("    verify_storage(mount, directory, nfs_src, False)", "    assert mount.is_dir()"))
-        service = role / "tasks/service.yml"
-        steps = yaml.safe_load(service.read_text())
-        for step in steps:
-            if step.get("ansible.builtin.template", {}).get("src") == "chonkcpp.service.j2":
-                step["ansible.builtin.template"]["dest"] = str(self.unit)
-        service.write_text(yaml.safe_dump([s for s in steps if "ansible.builtin.systemd_service" not in s]))
-        (role / "handlers/main.yml").write_text(
-            "- name: Restart chonk.cpp\n  ansible.builtin.debug: {msg: 'restart requested'}\n")
+        # Exercise service lifecycle decisions without talking to the host systemd.
+        def stub_systemd(steps):
+            for step in steps:
+                if "block" in step:
+                    stub_systemd(step["block"])
+                if "ansible.builtin.systemd_service" in step:
+                    unit = step.pop("ansible.builtin.systemd_service")
+                    step["ansible.builtin.debug"] = {"msg": unit.get("state", "reload") + " " + unit.get("name", "")}
+
+        for path in [*role.glob("tasks/*.yml"), *supervision.glob("tasks/*.yml"), *router.glob("tasks/*.yml")]:
+            content = path.read_text().replace("/etc/systemd/system", str(self.root)).replace("/run/", str(self.root) + "/")
+            if "ansible.builtin.systemd_service:" in content or path == router / "tasks/install.yml":
+                steps = yaml.safe_load(content)
+                if path == router / "tasks/install.yml":
+                    steps = [step for step in steps if not any(module in step for module in (
+                        "ansible.builtin.apt", "ansible.builtin.user", "ansible.builtin.group"))]
+                stub_systemd(steps)
+                content = yaml.safe_dump(steps)
+            path.write_text(content)
 
     def play(self, success=True):
         playbook = self.root / "play.yml"
@@ -173,7 +195,7 @@ class ChonkTests(unittest.TestCase):
         self.values["ct_runtime_chonkcpp_mtp"] = True
         (self.model / "model.gguf").write_bytes(self.web["/model.gguf"])
         (self.model / "mtp.gguf").write_bytes(b"GGUF wrong")
-        self.assertIn("restart requested", self.play())
+        self.assertIn("restarted chonkcpp.service", self.play())
         self.assertNotIn("/model.gguf", self.calls)
         self.assertIn("/mtp.gguf", self.calls)
         self.assertIn("/v1/chat/completions", self.calls)
@@ -190,8 +212,96 @@ class ChonkTests(unittest.TestCase):
         self.values["ct_runtime_chonkcpp_mirror_url"] = ""
         log = self.play()
         self.assertIn("changed=0", log)
-        self.assertNotIn("restart requested", log)
+        self.assertNotIn("restarted chonkcpp.service", log)
         self.assertFalse(set(self.web).intersection(self.calls))
+
+    def second_endpoint(self):
+        other = ThreadingHTTPServer(("127.0.0.1", 0), self.handler)
+        threading.Thread(target=other.serve_forever, daemon=True).start()
+        self.addCleanup(other.server_close)
+        self.addCleanup(other.shutdown)
+        return other.server_port
+
+    def test_replicas_share_weights_and_retire_independently(self):
+        port = self.second_endpoint()
+        workers = [
+            dict(name="a", model_ref="nemochonk-nano", gpu_index=2),
+            dict(name="b", model_ref="nemochonk-nano", gpu_index=3, port=port),
+        ]
+        self.values.update(ct_runtime_chonkcpp_instances=workers,
+                           ct_runtime_chonkcpp_models={"nemochonk-nano": {"model": self.values["ct_runtime_chonkcpp_model"]}},
+                           ct_runtime_supervision={"gpu_check_enabled": True, "watchdog_enabled": True})
+        self.unit.write_text('# GGUF SHA-256 ["previous"]\n')
+        self.assertIn("stopped chonkcpp.service", self.play())
+        self.assertFalse(self.unit.exists())
+        self.assertEqual(self.calls.count("/model.gguf"), 1)
+        self.assertEqual(self.calls.count("/v1/chat/completions"), 2)
+        for worker in workers:
+            name = "chonkcpp@" + worker["name"]
+            unit = (self.root / (name + ".service")).read_text()
+            self.assertIn("--gpu-index " + str(worker["gpu_index"]), unit)
+            self.assertIn("model-storage-" + worker["name"] + ".json", unit)
+            timer = (self.root / (name + "-watchdog.service")).read_text()
+            self.assertIn(name + ".service 127.0.0.1 " + str(worker.get("port", self.values["ct_runtime_chonkcpp_port"])), timer)
+            dropin = (self.root / (name + ".service.d/50-pve-inference.conf")).read_text()
+            self.assertIn("--wait 120 5 " + str(worker["gpu_index"]), dropin)
+        workers[1]["enabled"] = False
+        (self.root / "chonkcpp@other.service").write_text("# unrelated")
+        log = self.play()
+        self.assertIn("stopped chonkcpp@b.service", log)
+        self.assertNotIn("stopped chonkcpp@a.service", log)
+        self.assertFalse((self.root / "chonkcpp@b.service").exists())
+        self.assertFalse((self.root / "opt/model-storage-b.json").exists())
+        self.assertFalse((self.root / "chonkcpp@b-watchdog.timer").exists())
+        self.assertFalse((self.root / "chonkcpp@b.service.d/50-pve-inference.conf").exists())
+        self.assertTrue((self.root / "chonkcpp@other.service").exists())
+        self.assertEqual(self.calls.count("/model.gguf"), 1)
+
+    def test_qwen_host_table_and_router_lifecycle(self):
+        self.alias = "qwen4"
+        self.filename = "Qwen4-00001-of-00002.gguf"
+        table = "engram.gguf_file"
+        (self.model / self.filename).write_bytes(b"main")
+        (self.model / table).write_bytes(b"tables")
+        port = self.values["ct_runtime_chonkcpp_port"]
+        self.values.update(
+            ct_runtime_chonkcpp_mirror_url="",
+            ct_runtime_chonkcpp_models={"pack": dict(model_family="qwen4-moe", model=artifact(self.filename, b"main"),
+                                                     host_table=artifact(table, b"tables"))},
+            ct_runtime_chonkcpp_instances=[dict(name="east", model_ref="pack", served_model_name=self.alias)],
+            ct_runtime_chonkcpp_load_balancer=dict(enabled=True, port=self.second_endpoint()),
+        )
+        self.play()
+        unit = (self.root / "chonkcpp@east.service").read_text()
+        self.assertIn("--model-family qwen4-moe", unit)
+        self.assertIn("LLAMA_ARG_SHARD=" + str(self.model / table), unit)
+        self.assertIn("CHONK_QWEN4_HOST_PLE=1", unit)
+        config = self.root / "lb-chonkcpp/config.json"
+        data = json.loads(config.read_text())
+        self.assertEqual(data["api_key"], self.values["ct_runtime_chonkcpp_api_key"])
+        self.assertEqual(config.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(data["backends"], [dict(name="east", model=self.alias, port=port, host="127.0.0.1")])
+        service = self.root / "pve-inference-lb-chonkcpp.service"
+        self.assertNotIn("fixture-private-key", service.read_text())
+        self.assertIn("changed=0", self.play())
+        self.values["ct_runtime_chonkcpp_load_balancer"] = {"enabled": False}
+        self.assertIn("stopped pve-inference-lb-chonkcpp.service", self.play())
+        self.assertFalse(service.exists())
+        self.assertFalse(config.exists())
+
+    def test_conflicting_workers_are_rejected_before_download(self):
+        workers = [dict(name="a", model_ref="nano"), dict(name="b", model_ref="nano", port=8132)]
+        self.values.update(ct_runtime_chonkcpp_instances=workers,
+                           ct_runtime_chonkcpp_models={"nano": {"model": self.values["ct_runtime_chonkcpp_model"]}})
+        self.assertIn("duplicate gpu_index", self.play(False))
+        workers[1].update(gpu_index=3, port=self.values["ct_runtime_chonkcpp_port"])
+        self.assertIn("duplicate port", self.play(False))
+        workers[1].update(port=8132, context=4096)
+        self.assertIn("replicas must share", self.play(False))
+        workers[1].update(context=524288)
+        self.values["ct_runtime_chonkcpp_load_balancer"] = dict(enabled=True, port=8132)
+        self.assertIn("exclude the frontend port", self.play(False))
+        self.assertFalse(self.calls)
 
     def test_prestaged_without_api_key(self):
         self.values.update(ct_runtime_chonkcpp_mirror_url="", ct_runtime_chonkcpp_api_key="")
@@ -305,6 +415,10 @@ class ChonkTests(unittest.TestCase):
         limit = self.root / "memory.max"
         limit.write_text("max")
         PROBE["check_limits"](files, limit)
+        limit.write_text(str(2 * 1024**3))
+        PROBE["check_limits"](files, limit)
+        with self.assertRaisesRegex(SystemExit, "CT memory.max"):
+            PROBE["check_limits"](files * 2, limit, workers=2)
         limit.write_text("1073741824")
         with self.assertRaisesRegex(SystemExit, "CT memory.max"):
             PROBE["check_limits"](files, limit)
@@ -316,6 +430,8 @@ class ChonkTests(unittest.TestCase):
         with patch.dict(PROBE["plan"].__globals__, verify_storage=lambda *_: None):
             with self.assertRaisesRegex(SystemExit, "including reserve"):
                 PROBE["plan"](self.root, self.model, [f], 10**9)
+            with self.assertRaisesRegex(SystemExit, "including reserve"):
+                PROBE["plan"](self.root, self.model, [f], 0, reserved=10**18)
             (self.model / f["name"]).symlink_to(self.root / "missing")
             with self.assertRaisesRegex(SystemExit, "non-regular"):
                 PROBE["plan"](self.root, self.model, [f], 0)

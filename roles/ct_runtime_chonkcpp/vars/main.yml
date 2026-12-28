@@ -4,22 +4,37 @@ ct_runtime_chonkcpp_bundle: chonk-v2.4.2-linux-x64-cuda
 ct_runtime_chonkcpp_archive_sha256: 3ed3ad8222a93c0b13077067c04896c582f273082c4a28708184c351de9472a1
 ct_runtime_chonkcpp_release: "{{ ct_runtime_chonkcpp_install_dir }}/{{ ct_runtime_chonkcpp_bundle }}"
 ct_runtime_chonkcpp_library_path: "{{ ct_runtime_chonkcpp_release }}/bin:{{ ct_runtime_chonkcpp_driver_library_path }}"
-ct_runtime_chonkcpp_files: "{{ [ct_runtime_chonkcpp_model] + ([ct_runtime_chonkcpp_draft] if ct_runtime_chonkcpp_mtp else []) }}"
-ct_runtime_chonkcpp_api: "http://{{ '127.0.0.1' if ct_runtime_chonkcpp_bind_host == '0.0.0.0' else ct_runtime_chonkcpp_bind_host }}:{{ ct_runtime_chonkcpp_port }}"
+ct_runtime_chonkcpp_base:
+  service_name: "{{ ct_runtime_chonkcpp_service_name }}"
+  served_model_name: "{{ ct_runtime_chonkcpp_served_model_name }}"
+  model_family: "{{ ct_runtime_chonkcpp_model_family }}"
+  gpu_index: "{{ ct_runtime_chonkcpp_gpu_index }}"
+  vram_tier: "{{ ct_runtime_chonkcpp_vram_tier }}"
+  context: "{{ ct_runtime_chonkcpp_context }}"
+  parallel: "{{ ct_runtime_chonkcpp_parallel }}"
+  ubatch: "{{ ct_runtime_chonkcpp_ubatch }}"
+  cache_mib: "{{ ct_runtime_chonkcpp_cache_mib }}"
+  bind_host: "{{ ct_runtime_chonkcpp_bind_host }}"
+  port: "{{ ct_runtime_chonkcpp_port }}"
+  source: >-
+    {{ dict(model_dir=ct_runtime_chonkcpp_model_dir, mirror_url=ct_runtime_chonkcpp_mirror_url,
+            model=ct_runtime_chonkcpp_model)
+       | combine({'draft': ct_runtime_chonkcpp_draft} if ct_runtime_chonkcpp_mtp else {}) }}
+
+ct_runtime_chonkcpp_api: "http://{{ chonk_worker.host }}:{{ chonk_worker.port }}"
 ct_runtime_chonkcpp_argv: >-
   {{ ['/usr/bin/python3', '-I', '-B', ct_runtime_chonkcpp_release ~ '/chonk_launch.py',
-      '--bin-dir', ct_runtime_chonkcpp_release ~ '/bin', '--backend', 'cuda', '--model-family', 'nemochonk',
-      '--model', ct_runtime_chonkcpp_model_dir ~ '/' ~ ct_runtime_chonkcpp_model.name,
-      '--gpu-index', ct_runtime_chonkcpp_gpu_index | string, '--vram-tier', ct_runtime_chonkcpp_vram_tier,
-      '--ctx', ct_runtime_chonkcpp_context | string, '--n-parallel', ct_runtime_chonkcpp_parallel | string,
-      '--ubatch', ct_runtime_chonkcpp_ubatch | string, '--cache-mib', ct_runtime_chonkcpp_cache_mib | string,
-      '--host', ct_runtime_chonkcpp_bind_host, '--port', ct_runtime_chonkcpp_port | string, '--jinja']
-      + (['--draft', ct_runtime_chonkcpp_model_dir ~ '/' ~ ct_runtime_chonkcpp_draft.name] if ct_runtime_chonkcpp_mtp else []) }}
-
+      '--bin-dir', ct_runtime_chonkcpp_release ~ '/bin', '--backend', 'cuda', '--model-family', chonk_worker.source.family,
+      '--model', chonk_worker.source.directory ~ '/' ~ chonk_worker.source.model.name,
+      '--gpu-index', chonk_worker.gpu_index | string, '--vram-tier', chonk_worker.vram_tier,
+      '--ctx', chonk_worker.context | string, '--n-parallel', chonk_worker.parallel | string,
+      '--ubatch', chonk_worker.ubatch | string, '--cache-mib', chonk_worker.cache_mib | string,
+      '--host', chonk_worker.bind_host, '--port', chonk_worker.port | string, '--jinja']
+      + (['--draft', chonk_worker.source.directory ~ '/' ~ chonk_worker.source.draft.name] if chonk_worker.source.draft else []) }}
 ct_runtime_chonkcpp_supervision:
   profile: chonkcpp
-  service: "{{ ct_runtime_chonkcpp_service_name }}"
-  host: "{{ ct_runtime_chonkcpp_bind_host }}"
-  port: "{{ ct_runtime_chonkcpp_port }}"
+  service: "{{ chonk_worker.service | default(ct_runtime_chonkcpp_service_name) }}"
+  host: "{{ chonk_worker.bind_host | default(ct_runtime_chonkcpp_bind_host) }}"
+  port: "{{ chonk_worker.port | default(ct_runtime_chonkcpp_port) }}"
   cuda: true
-  ids: ["{{ ct_runtime_chonkcpp_gpu_index }}"]
+  ids: "{{ [chonk_worker.gpu_index | default(ct_runtime_chonkcpp_gpu_index)] }}"

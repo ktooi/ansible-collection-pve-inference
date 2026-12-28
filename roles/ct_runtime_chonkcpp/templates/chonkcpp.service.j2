@@ -1,9 +1,10 @@
-# GGUF SHA-256 {{ ct_runtime_chonkcpp_files | map(attribute='sha256', default='unverified') | list | to_json }}
+# Managed by ktooi.pve_inference.ct_runtime_chonkcpp
+# GGUF SHA-256 {{ chonk_worker.source.files | map(attribute='sha256', default='unverified') | list | to_json }}
 [Unit]
-Description=chonk.cpp CUDA server for NemoChonk Nano
+Description=chonk.cpp CUDA server for {{ chonk_worker.alias }}
 Wants=network-online.target
 After=network-online.target
-RequiresMountsFor={{ ct_runtime_chonkcpp_model_dir }}
+RequiresMountsFor={{ chonk_worker.source.directory }}
 ConditionPathIsMountPoint={{ ct_runtime_chonkcpp_model_mount }}
 StartLimitIntervalSec=600
 StartLimitBurst=3
@@ -15,11 +16,16 @@ Group={{ ct_runtime_chonkcpp_group }}
 WorkingDirectory={{ ct_runtime_chonkcpp_home }}
 Environment="CUDA_DEVICE_ORDER=PCI_BUS_ID"
 Environment="LD_LIBRARY_PATH={{ ct_runtime_chonkcpp_library_path }}"
-Environment="LLAMA_ARG_ALIAS={{ ct_runtime_chonkcpp_served_model_name }}"
+Environment="LLAMA_ARG_ALIAS={{ chonk_worker.alias }}"
+{% if chonk_worker.source.host_table %}
+Environment="CHONK_QWEN4_HOST_PLE=1"
+Environment="LLAMA_ARG_SHARD={{ chonk_worker.source.directory }}/{{ chonk_worker.source.host_table.name }}"
+Environment="LLAMA_ARG_OVERRIDE_TENSOR=per_layer_token_embd=CPU,token_embd.weight=CUDA0"
+{% endif %}
 {% if ct_runtime_chonkcpp_api_key %}
 Environment="LLAMA_ARG_API_KEY_FILE={{ ct_runtime_chonkcpp_install_dir }}/api-key"
 {% endif %}
-ExecStartPre=/usr/bin/python3 -I -B {{ ct_runtime_chonkcpp_install_dir }}/preflight.py --start {{ ct_runtime_chonkcpp_install_dir }}/model-storage.json
+ExecStartPre=/usr/bin/python3 -I -B {{ ct_runtime_chonkcpp_install_dir }}/preflight.py --start {{ ct_runtime_chonkcpp_install_dir }}/{{ chonk_worker.manifest }}
 ExecStart={{ ct_runtime_chonkcpp_argv | join(' ') }}
 Restart=on-failure
 RestartSec=15

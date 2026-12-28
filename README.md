@@ -669,9 +669,14 @@ existing path variables. Leave the mapping undefined for local deployments.
 ## chonk.cpp
 
 Use [the chonk.cpp role](roles/ct_runtime_chonkcpp/README.md) to serve NemoChonk
-Nano GGUF with one NVIDIA GPU and host RAM. The [512K trial](examples/chonkcpp/nemochonk-nano-512k.yml)
+Nano GGUF with one NVIDIA GPU per process and host RAM. The [512K trial](examples/chonkcpp/nemochonk-nano-512k.yml)
 uses V3sr's community Q8_0-MXFP4 conversion. Check the dedicated model mount
 and physical PVE pool space first. GPU acceptance is pending.
+
+The [multi-GPU example](examples/chonkcpp/instances.yml) configures two
+replicas and a separate Qwen4 model in one CT. Each worker has its own
+systemd unit and optional supervision. The [optional router](roles/ct_runtime_load_balancer/README.md)
+selects a model by ID and can keep a session on one healthy replica.
 
 Use the [NFS settings](examples/chonkcpp/nfs.yml) for a pre-staged share.
 Mount it on PVE and bind it into the CT or mount it directly in a capable CT.
