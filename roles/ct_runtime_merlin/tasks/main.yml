@@ -1,0 +1,126 @@
+---
+- name: Check Merlin declarations
+  ansible.builtin.import_tasks: settings.yml
+
+- name: Validate the shared CUDA and watchdog policy
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.ct_runtime_supervision
+    tasks_from: validate
+  vars:
+    ct_runtime_supervision_target: "{{ ct_runtime_merlin_supervision }}"
+
+- name: Prepare or check the read-only model export
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.model_nfs
+    tasks_from: runtime
+  when: ct_model_nfs is defined
+
+- name: Explain Merlin check mode
+  ansible.builtin.debug:
+    msg: Declarations only. Files, hardware, free space, installation and API checks run at deployment.
+  when: ansible_check_mode
+
+- name: Deploy the Merlin server
+  when: not ansible_check_mode
+  block:
+    - name: Prepare the runtime and common PAM policy
+      vars:
+        ct_runtime_common_user: merlin
+        ct_runtime_common_group: merlin
+        ct_runtime_common_home: "{{ ct_runtime_merlin_home }}"
+        ct_runtime_common_directories: ["{{ ct_runtime_merlin_home }}"]
+        ct_runtime_common_create_venv: false
+        ct_runtime_common_packages: "{{ ct_runtime_merlin_packages }}"
+      block:
+        - name: Reject conflicting runtime account or directory overrides
+          ansible.builtin.assert:
+            that:
+              - ct_runtime_common_user == 'merlin' and ct_runtime_common_group == 'merlin'
+              - ct_runtime_common_home == ct_runtime_merlin_home
+              - ct_runtime_common_directories == [ct_runtime_merlin_home]
+              - ct_runtime_common_create_venv is false
+
+        - name: Install prerequisites and create the service account
+          ansible.builtin.include_role:
+            name: ktooi.pve_inference.ct_runtime_common
+
+    - name: Grant requested GPU device groups
+      ansible.builtin.user:
+        name: merlin
+        groups: "{{ ct_runtime_merlin_supplementary_groups }}"
+        append: true
+      when: ct_runtime_merlin_supplementary_groups | length > 0
+      notify: Restart Merlin
+
+    - name: Probe the selected GPUs as the runtime account
+      ansible.builtin.include_role:
+        name: ktooi.pve_inference.ct_runtime_supervision
+        tasks_from: preflight
+        apply:
+          become: true
+          become_user: merlin
+      vars:
+        ct_runtime_supervision_target: "{{ ct_runtime_merlin_supervision }}"
+
+    - name: Check that Merlin can discover the four RTX 3090s and a CUDA 13 driver
+      become: true
+      become_user: merlin
+      ansible.builtin.command:
+        argv:
+          - nvidia-smi
+          - "--id={{ ct_runtime_merlin_gpu_ids | join(',') }}"
+          - --query-gpu=name,driver_version,memory.used
+          - --format=csv,noheader,nounits
+      environment:
+        LD_LIBRARY_PATH: "{{ ct_runtime_merlin_ld_library_path }}"
+      changed_when: false
+      register: ct_runtime_merlin_inventory
+
+    - name: Require the hardware covered by the selected profile
+      ansible.builtin.assert:
+        that:
+          - ct_runtime_merlin_inventory.stdout_lines | length == 4
+          - ct_runtime_merlin_inventory.stdout_lines | reject('search', 'RTX 3090,') | list | length == 0
+          - >-
+            ct_runtime_merlin_inventory.stdout_lines | map('split', ',') | map(attribute=1)
+            | map('split', '.') | map('first') | map('int') | min >= 580
+        fail_msg: Merlin needs four RTX 3090 cards with a CUDA 13 capable driver (R580 or newer).
+
+    - name: Check whether Merlin already owns GPU memory
+      ansible.builtin.command:
+        argv: [systemctl, is-active, merlin.service]
+      register: ct_runtime_merlin_running
+      changed_when: false
+      failed_when: ct_runtime_merlin_running.rc not in [0, 3, 4]
+
+    - name: Apply the upstream busy GPU threshold when starting from stopped
+      ansible.builtin.assert:
+        that:
+          - >-
+            ct_runtime_merlin_inventory.stdout_lines | map('split', ',') | map('last')
+            | map('int', 1025) | max <= 1024
+        fail_msg: >-
+          A selected GPU uses over 1 GiB or its usage is unknown. Check nvidia-smi on the host
+          and reserve all four GPUs for Merlin before deployment.
+      when: ct_runtime_merlin_running.rc != 0
+
+    - name: Prepare root-owned checks outside the checkout
+      ansible.builtin.file:
+        path: /etc/merlin
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Prepare and test the FlashInfer driver link before checking weights
+      ansible.builtin.import_tasks: cuda_link.yml
+
+    - name: Verify or stage the Mistral snapshot
+      ansible.builtin.import_tasks: model.yml
+
+    - name: Install the pinned release outside the service home
+      ansible.builtin.import_tasks: install.yml
+      environment: "{{ ct_runtime_merlin_install_dns_env }}"
+
+    - name: Configure and test the API
+      ansible.builtin.import_tasks: service.yml

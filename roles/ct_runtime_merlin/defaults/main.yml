@@ -1,0 +1,31 @@
+---
+# One server across four GPUs. Keep the no-P2P layout unless the host qualifies.
+ct_runtime_merlin_gpu_ids: [0, 1, 2, 3]
+ct_runtime_merlin_p2p: false
+ct_runtime_merlin_context: 524288
+ct_runtime_merlin_max_num_seqs: 4
+ct_runtime_merlin_chunk: 4096
+ct_runtime_merlin_served_model_name: nemochonk-nano
+ct_runtime_merlin_bind_host: 127.0.0.1
+ct_runtime_merlin_port: 8340
+ct_runtime_merlin_api_key: ""
+ct_runtime_merlin_test_generation: false
+ct_runtime_merlin_readiness_retries: 240
+ct_runtime_merlin_readiness_delay: 5
+ct_runtime_merlin_supplementary_groups: []
+ct_runtime_merlin_ld_library_path: /usr/local/nvidia/lib64:/usr/local/nvidia/lib
+
+# NFS is consumption only. Mirror downloads require a separate local filesystem.
+ct_runtime_merlin_model_mount: "{{ ct_model_nfs.path | default('/mnt/models') }}"
+ct_runtime_merlin_model_dir: "{{ ct_runtime_merlin_model_mount }}/huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview"
+ct_runtime_merlin_verify_model_hash: true
+ct_runtime_merlin_download_models: false
+ct_runtime_merlin_mirror_url: ""
+ct_runtime_merlin_storage_reserve_gib: 5
+ct_runtime_merlin_install_free_gib: 16
+# Keep the guest's resolver unless the installer needs a per-process override.
+ct_runtime_merlin_install_dns: system
+# Limit simultaneous large Python/CUDA wheel transfers on a shared uplink.
+ct_runtime_merlin_uv_concurrent_downloads: 2
+ct_runtime_merlin_uv_http_timeout: 600
+ct_runtime_merlin_recover_incomplete_venv: false

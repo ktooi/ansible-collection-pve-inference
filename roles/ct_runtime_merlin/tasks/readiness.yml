@@ -1,0 +1,53 @@
+---
+- name: Verify the local API without redirects or ambient credentials
+  module_defaults:
+    ansible.builtin.uri:
+      use_proxy: false
+      use_netrc: false
+      follow_redirects: none
+  block:
+    - name: Wait for Merlin workers to load NemoChonk
+      ansible.builtin.uri:
+        url: "{{ ct_runtime_merlin_api }}/health"
+        timeout: 5
+      register: ct_runtime_merlin_health
+      until: ct_runtime_merlin_health.status | default(-1) == 200
+      retries: "{{ ct_runtime_merlin_readiness_retries }}"
+      delay: "{{ ct_runtime_merlin_readiness_delay }}"
+
+    - name: Check authentication on the OpenAI model list
+      ansible.builtin.uri:
+        url: "{{ ct_runtime_merlin_api }}/v1/models"
+        status_code: 401
+      when: ct_runtime_merlin_api_key | length > 0
+
+    - name: Check the served identity and context
+      ansible.builtin.uri:
+        url: "{{ ct_runtime_merlin_api }}/v1/models"
+        headers: "{{ {'Authorization': 'Bearer ' ~ ct_runtime_merlin_api_key} if ct_runtime_merlin_api_key else {} }}"
+      register: ct_runtime_merlin_models
+      no_log: "{{ ct_runtime_merlin_api_key | length > 0 }}"
+      failed_when: >-
+        ct_runtime_merlin_models.status != 200 or
+        ct_runtime_merlin_models.json.data | default([]) | selectattr('id', 'equalto', ct_runtime_merlin_served_model_name)
+        | selectattr('max_model_len', 'equalto', ct_runtime_merlin_context) | list | length != 1
+
+    - name: Optionally require a nonempty chat response
+      ansible.builtin.uri:
+        url: "{{ ct_runtime_merlin_api }}/v1/chat/completions"
+        method: POST
+        headers: "{{ {'Authorization': 'Bearer ' ~ ct_runtime_merlin_api_key} if ct_runtime_merlin_api_key else {} }}"
+        body_format: json
+        body:
+          model: "{{ ct_runtime_merlin_served_model_name }}"
+          messages: [{role: user, content: "Reply with OK only."}]
+          temperature: 0
+          max_tokens: 512
+          stream: false
+        timeout: 180
+      register: ct_runtime_merlin_chat
+      no_log: "{{ ct_runtime_merlin_api_key | length > 0 }}"
+      failed_when: >-
+        ct_runtime_merlin_chat.status != 200 or
+        not (ct_runtime_merlin_chat.json.choices[0].message.content | default('', true) | trim)
+      when: ct_runtime_merlin_test_generation

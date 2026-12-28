@@ -1,0 +1,39 @@
+---
+- name: Create a private linker search directory for Merlin
+  ansible.builtin.file:
+    path: /etc/merlin/cuda-link
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+# ct_instance binds libcuda.so.1. FlashInfer asks the C++ linker for -lcuda.
+- name: Install a GNU ld input script and a link-only CUDA driver probe
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "/etc/merlin/cuda-link/{{ item.name }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop:
+    - name: libcuda.so
+      content: |
+        INPUT ( libcuda.so.1 )
+    - name: check.cc
+      content: |
+        extern "C" int cuInit(unsigned int);
+        int main() { return cuInit(0); }
+  loop_control:
+    label: "{{ item.name }}"
+  notify: Restart Merlin
+
+- name: Verify that the Merlin account can link cuInit with -lcuda
+  become: true
+  become_user: merlin
+  ansible.builtin.command:
+    argv: "{{ ct_runtime_merlin_link_probe }}"
+    chdir: /
+  environment:
+    LIBRARY_PATH: "{{ ct_runtime_merlin_library_path }}"
+    LD_LIBRARY_PATH: "{{ ct_runtime_merlin_ld_library_path }}"
+  changed_when: false
