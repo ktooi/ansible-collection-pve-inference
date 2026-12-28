@@ -54,7 +54,10 @@ and distribution package remain installed.
 Set `ct_runtime_load_balancer_api_key` from Vault to require the same bearer
 key for all models. The router forwards the caller's Authorization header
 to the selected backend. Health endpoints must work without credentials.
-The key is stored in a root-owned, group-readable configuration file.
+The shared `/etc/pve-inference` parent is `root:root` with mode `0711`.
+The router directory `lb-<name>` (mode `0750`) and its `config.json`
+(mode `0640`) belong to root and the dedicated router group. Keep runtime
+accounts outside that group to protect the bearer key.
 Use trusted backend addresses and keep workers on loopback where possible.
 Protect remote access with a TLS proxy and authentication. The router
 does not log request bodies or maintain a session database.

@@ -19,6 +19,16 @@
     shell: /usr/sbin/nologin
     create_home: false
 
+# The file module applies the leaf's mode and group to any missing ancestors.
+- name: Allow other runtime accounts to traverse the shared parent
+  ansible.builtin.file:
+    path: "{{ ct_runtime_load_balancer_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0711'
+    follow: false
+
 - name: Create the root-controlled router directory
   ansible.builtin.file:
     path: "{{ ct_runtime_load_balancer_dir }}"

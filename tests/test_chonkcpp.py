@@ -139,10 +139,11 @@ class ChonkTests(unittest.TestCase):
         shutil.copytree(ROOT / "roles/ct_runtime_supervision", supervision)
         router = collection / "roles/ct_runtime_load_balancer"
         shutil.copytree(ROOT / "roles/ct_runtime_load_balancer", router)
-        variables = router / "vars/main.yml"
-        variables.write_text(variables.read_text().replace("/etc/pve-inference", str(self.root)))
-        variables = supervision / "vars/main.yml"
-        variables.write_text(variables.read_text().replace("/etc/pve-inference", str(self.root / "probes")))
+        # Both roles share a parent. Ansible gives missing ancestors the leaf's permissions.
+        self.shared = self.root / "pve-inference"
+        for role_dir in (router, supervision):
+            variables = role_dir / "vars/main.yml"
+            variables.write_text(variables.read_text().replace("/etc/pve-inference", str(self.shared)))
         shutil.copytree(ROOT / "roles/ct_model_artifacts", collection / "roles/ct_model_artifacts")
         (collection / "plugins").symlink_to(ROOT / "plugins")
         common = collection / "roles/ct_runtime_common/tasks"
@@ -153,9 +154,11 @@ class ChonkTests(unittest.TestCase):
             path.write_text("\n".join(line for line in content.splitlines()
                                       if not line.strip().startswith(("owner:", "group:"))) + "\n")
         probe = role / "files/preflight.py"
+        (self.root / "meminfo").write_text("MemTotal: 8388608 kB\n")
         probe.write_text(probe.read_text()
                          .replace("    check_cpu()", "")
                          .replace("/sys/fs/cgroup/memory.max", str(self.root / "memory.max"))
+                         .replace("/proc/meminfo", str(self.root / "meminfo"))
                          .replace("    verify_storage(mount, directory, nfs_src, read_only)", "    assert mount.is_dir()")
                          .replace("    verify_storage(mount, directory, nfs_src, False)", "    assert mount.is_dir()"))
         # Exercise service lifecycle decisions without talking to the host systemd.
@@ -276,13 +279,25 @@ class ChonkTests(unittest.TestCase):
         self.assertIn("--model-family qwen4-moe", unit)
         self.assertIn("LLAMA_ARG_SHARD=" + str(self.model / table), unit)
         self.assertIn("CHONK_QWEN4_HOST_PLE=1", unit)
-        config = self.root / "lb-chonkcpp/config.json"
+        config = self.shared / "lb-chonkcpp/config.json"
+        self.assertEqual(self.shared.stat().st_mode & 0o777, 0o711)
+        self.assertEqual(config.parent.stat().st_mode & 0o777, 0o750)
         data = json.loads(config.read_text())
         self.assertEqual(data["api_key"], self.values["ct_runtime_chonkcpp_api_key"])
         self.assertEqual(config.stat().st_mode & 0o777, 0o640)
         self.assertEqual(data["backends"], [dict(name="east", model=self.alias, port=port, host="127.0.0.1")])
         service = self.root / "pve-inference-lb-chonkcpp.service"
         self.assertNotIn("fixture-private-key", service.read_text())
+        # Reproduce a router-first deployment from before the shared parent fix.
+        self.shared.chmod(0o750)
+        self.values["ct_runtime_supervision"] = {"gpu_check_enabled": True}
+        self.play()
+        probe = self.shared / "chonkcpp@east/check_cuda.py"
+        self.assertEqual(self.shared.stat().st_mode & 0o777, 0o711)
+        self.assertEqual(probe.parent.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(probe.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(config.parent.stat().st_mode & 0o777, 0o750)
+        self.assertEqual(config.stat().st_mode & 0o777, 0o640)
         self.assertIn("changed=0", self.play())
         self.values["ct_runtime_chonkcpp_load_balancer"] = {"enabled": False}
         self.assertIn("stopped pve-inference-lb-chonkcpp.service", self.play())
@@ -422,6 +437,22 @@ class ChonkTests(unittest.TestCase):
         limit.write_text("1073741824")
         with self.assertRaisesRegex(SystemExit, "CT memory.max"):
             PROBE["check_limits"](files, limit)
+
+    def test_replica_ram_uses_guest_total_even_with_unlimited_cgroup(self):
+        files = [dict(size=3 * 1024**3)] * 2
+        limit = self.root / "memory.max"
+        info = self.root / "meminfo"
+        info.write_text("MemTotal:       4194304 kB\n")
+        for value in (None, "max", str(16 * 1024**3)):
+            if value is not None:
+                limit.write_text(value)
+            with self.assertRaisesRegex(SystemExit, r"MemTotal .*8\.00 GiB for 2"):
+                PROBE["check_limits"](files, limit, workers=2, meminfo=info)
+        info.write_text("MemTotal: 8388608 kB\nMemAvailable: 1 kB\n")
+        PROBE["check_limits"](files, limit, workers=2, meminfo=info)
+        limit.write_text(str(4 * 1024**3))
+        with self.assertRaisesRegex(SystemExit, "CT memory.max"):
+            PROBE["check_limits"](files, limit, workers=2, meminfo=info)
 
     def test_storage_guards(self):
         f = self.values["ct_runtime_chonkcpp_model"]

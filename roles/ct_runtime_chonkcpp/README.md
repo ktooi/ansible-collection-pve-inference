@@ -22,9 +22,12 @@ use short prompts and often speculative decoding. They do not predict 512K laten
   the installation directory for the archive and extracted files. No nvcc
   or nvidia-smi is needed. The launcher receives an explicit VRAM tier.
 - Budget at least 64 GiB of RAM for the Q8 target with additional room for
-  other workloads. The role checks a numeric cgroup v2 memory limit against
-  the launcher's weight size plus 1 GiB estimate. The launcher also checks
-  current available memory at startup. Test with an idle GPU first.
+  other workloads. The role checks the estimated RAM against a numeric
+  cgroup v2 `memory.max` when available. For multiple workers it also checks
+  `MemTotal` in `/proc/meminfo`, even when `memory.max` reads `max`. LXCFS can
+  expose the guest limit there. If the CT sees host totals, verify the
+  configured limit in PVE separately. The launcher also checks available
+  memory at startup. Test with an idle GPU first.
 - Provide a separate mounted filesystem in the CT. Check `pvesm status` and
   thin-pool data and metadata usage on the host before downloading. The
   guest sees logical free space only. Allow at least 55 GiB free for a fresh
@@ -132,7 +135,7 @@ ct_runtime_chonkcpp_load_balancer:
   part two. Supply a matching `draft` mapping to enable speculative decoding
   for that model. The singleton `mtp` switch only applies to singleton mode.
 - Each referenced model is checked and staged once. The space check counts
-  all missing or damaged files plus one reserve. The cgroup RAM estimate
+  all missing or damaged files plus one reserve. The RAM estimate
   counts each worker's files plus 1 GiB, including replicas. The three
   workers in the example need about 148 GiB by this estimate. Budget
   additional memory for runtime overhead.

@@ -83,6 +83,12 @@ existing mount checks. A change to supervision alone does not restart the
 loaded model. The GPU check runs on the next start. Watchdog updates apply
 to the timer immediately.
 
+For probes in the default location the role sets `/etc/pve-inference` to
+`root:root` mode `0711`. Service accounts can reach their scripts without
+listing the parent or reading private router settings. Reapplying the role
+repairs the parent permissions even if the router is disabled. Custom
+probe directories remain under the calling runtime's control.
+
 For example, inspect a vLLM service in the guest with
 
 ```bash

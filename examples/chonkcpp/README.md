@@ -98,10 +98,13 @@ SHA-256 を省くと同じサイズの破損や改変は検出できません。
 [複数インスタンス用 Vars](instances.yml) をコピーし、`ct_runtime_chonkcpp_models` の
 `model_dir` をマウント先に合わせます。各モデルで共有するファイルは 1 回だけ検査・取得します。
 同じ重みを使うレプリカにもプロセスごとに RAM が必要です。設定例の 3 プロセスをすべて有効にすると、
-Role の見積もりで約 148 GiB に加えて実行時の余裕が必要です。
+Role の見積もりで約 148 GiB に加えて実行時の余裕が必要です。複数プロセスのデプロイ時は
+`memory.max` が `max` でも、`/proc/meminfo` の `MemTotal` と見積もりを照合します。
+ホストの総容量が表示される環境では PVE 側の CT のメモリ上限も確認してください。
 
 | 目的 | `ct_runtime_chonkcpp_instances` の編集 |
 |---|---|
+| ルーター経由で Nano 1 台から始める | `nano-b` と `qwen-a` に `enabled: false` を指定 |
 | GPU 2 枚で Nano のセッションを分散 | `qwen-a` に `enabled: false` を指定 |
 | GPU 2 枚で Nano と Qwen4 を併用 | `nano-b` を無効化し、`qwen-a` の `gpu_index` を 1 に変更 |
 | GPU 3 枚で両方を試す | 各 GPU の番号・VRAM・空き RAM を確認して設定例を使用 |

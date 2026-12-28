@@ -18,14 +18,29 @@ def check_cpu():
         sys.exit("The chonk.cpp Linux x64 release needs AVX2, FMA, F16C and BMI2 on every CPU.")
 
 
-def check_limits(files, memory_max, workers=1):
-    # The CPU MoE launcher budgets the selected files plus 1 GiB.
-    # MemAvailable at startup can reflect the host instead of the CT's hard limit.
+def check_limits(files, memory_max, workers=1, meminfo=Path("/proc/meminfo")):
+    # The CPU MoE launcher budgets the selected files plus 1 GiB per process.
+    required = sum(item["size"] for item in files) + GIB * workers
+    limits = {}
     if memory_max.is_file():
         limit = memory_max.read_text().strip()
-        required = sum(item["size"] for item in files) + GIB * workers
-        if limit.isdecimal() and int(limit) < required:
-            sys.exit(f"CT memory.max is below the chonk.cpp RAM estimate of {required / GIB:.2f} GiB.")
+        if limit.isdecimal():
+            limits["CT memory.max"] = int(limit)
+    # A parent cgroup can cap a CT even when memory.max reads "max".
+    # LXCFS can expose that cap in MemTotal. MemAvailable falls as workers start.
+    if workers > 1 and meminfo.is_file():
+        for line in meminfo.read_text().splitlines():
+            if line.startswith("MemTotal:"):
+                fields = line.split()
+                if len(fields) == 3 and fields[1].isdecimal() and fields[2] == "kB":
+                    limits["MemTotal"] = int(fields[1]) * 1024
+                break
+    if limits:
+        source = min(limits, key=limits.get)
+        if limits[source] < required:
+            sys.exit(f"{source} ({limits[source] / GIB:.2f} GiB) is below the chonk.cpp RAM estimate "
+                     f"of {required / GIB:.2f} GiB for {workers} worker(s). "
+                     "Reduce the enabled instances or increase guest RAM.")
 
 
 def verify_storage(mount, directory, nfs_src="", read_only=True):

@@ -5,13 +5,17 @@
 - name: Configure supervision for the selected service
   when: not ansible_check_mode
   block:
-    - name: Create a root-owned service-specific location for the probes
+    - name: Ensure the shared parent is traversable and create the service probe directory
       ansible.builtin.file:
-        path: "{{ ct_runtime_supervision_dir }}"
+        path: "{{ item.path }}"
         state: directory
         owner: root
         group: root
-        mode: '0755'
+        mode: "{{ item.mode }}"
+        follow: false
+      loop:
+        - {path: "{{ ct_runtime_supervision_root }}", mode: '0711'}
+        - {path: "{{ ct_runtime_supervision_dir }}", mode: '0755'}
       when:
         - ct_runtime_supervision_target.directory is not defined
         - ct_runtime_supervision_gpu or ct_runtime_supervision_policy.watchdog_enabled
