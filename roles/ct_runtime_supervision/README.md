@@ -21,23 +21,23 @@ ct_runtime_supervision:
   watchdog_failure_threshold: 3
 ```
 
-Both features default to **on for Strata**. Muse keeps its watchdog on and its
-startup GPU check off. The six other runtimes opt in independently to each
+Both features default to **on for Merlin and Strata**. Muse keeps its watchdog on and its
+startup GPU check off. Other runtimes opt in independently to each
 feature. Existing Muse and Strata variables still work. An explicit key in
 `ct_runtime_supervision` takes precedence over the corresponding runtime
 variable. Omitted keys use the runtime's settings and then the common defaults.
 
 | Key | Default | Effect |
 | --- | --- | --- |
-| `gpu_check_enabled` | Strata only | Require a successful CUDA probe before the service starts |
+| `gpu_check_enabled` | Merlin and Strata | Require a successful CUDA probe before the service starts |
 | `gpu_wait_timeout` | 120 | Total retry budget in seconds. Zero runs a single probe |
 | `gpu_wait_interval` | 5 | Seconds between attempts |
 | `gpu_min_devices` | 0 | Additional minimum visible count (0–256). Zero uses the runtime selection |
-| `watchdog_enabled` | Strata and Muse | Install the service health timer |
+| `watchdog_enabled` | Merlin, Strata and Muse | Install the service health timer |
 | `watchdog_interval` | 30 | Seconds from activation and between completed checks |
 | `watchdog_timeout` | 5 | Deadline in seconds for one HTTP check |
 | `watchdog_failure_threshold` | 3 | Consecutive failed checks for the same service activation |
-| `watchdog_startup_grace_period` | 600, Muse 300 | Seconds after activation before counting failures |
+| `watchdog_startup_grace_period` | 600, Muse 300, Merlin 1200 | Seconds after activation before counting failures |
 | `start_limit_interval_sec` | 600 | systemd start limit window in seconds. Zero disables rate limiting |
 | `start_limit_burst` | 3 | Allowed starts within the window, including the first start |
 
@@ -51,6 +51,7 @@ and `RestartSec=`.
 
 | Runtime | CUDA ordinals when enabled | HTTP GET and success condition |
 | --- | --- | --- |
+| Merlin | Four selected GPU indices | `/health` using the vLLM profile |
 | Strata | Selected IDs with virtual memory management support | `/health` with status `ok`, expected model, family and `loaded: true` on Python or matching `arch` on native Nano |
 | Muse | First visible device | `/health` with status `ok` |
 | chonk.cpp | Selected GPU index | `/health` with status `ok` |

@@ -1,0 +1,44 @@
+{% if ct_model_nfs is defined %}
+{{ ct_model_nfs | ktooi.pve_inference.model_nfs_unit }}
+{% endif %}
+[Unit]
+Description=Merlin Engine for Mistral NemoChonk Nano
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor={{ ct_runtime_merlin_model_dir }}
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=merlin
+Group=merlin
+WorkingDirectory={{ ct_runtime_merlin_tree }}
+Environment=HOME={{ ct_runtime_merlin_home }}
+Environment=MERLIN_HOME={{ ct_runtime_merlin_tree }}
+Environment=VENV={{ ct_runtime_merlin_tree }}/venv
+Environment=CACHE_ROOT={{ ct_runtime_merlin_home }}/cache
+Environment=GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0={{ ct_runtime_merlin_tree }}
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
+Environment=HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1
+Environment=VLLM_HOST_IP=127.0.0.1
+Environment=LD_LIBRARY_PATH={{ ct_runtime_merlin_ld_library_path }}
+Environment=CUDA_DEVICE_ORDER=PCI_BUS_ID GPUS={{ ct_runtime_merlin_gpu_ids | join(',') }}
+Environment=P2P={{ 'on' if ct_runtime_merlin_p2p else 'off' }}
+Environment=MAXLEN={{ ct_runtime_merlin_context }} SEQS={{ ct_runtime_merlin_max_num_seqs }} CHUNK={{ ct_runtime_merlin_chunk }}
+Environment=HOST={{ ct_runtime_merlin_bind_host }} PORT={{ ct_runtime_merlin_port }} SERVED={{ ct_runtime_merlin_served_model_name }}
+{% if ct_runtime_merlin_api_key %}
+EnvironmentFile=/etc/merlin/api.env
+{% else %}
+UnsetEnvironment=VLLM_API_KEY
+{% endif %}
+ExecStartPre=/usr/bin/python3 -I -B /etc/merlin/snapshot.py {{ ct_runtime_merlin_model_mount }} {{ ct_runtime_merlin_model_dir }}
+ExecStart={{ ct_runtime_merlin_tree }}/venv/bin/merlin serve nemochonk {{ ct_runtime_merlin_model_dir }} --profile {{ ct_runtime_merlin_profile }} -- --allowed-media-domains media.invalid
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=120
+NoNewPrivileges=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

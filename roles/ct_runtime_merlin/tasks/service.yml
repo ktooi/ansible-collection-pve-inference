@@ -1,0 +1,47 @@
+---
+- name: Install the API token outside the unit and command line
+  ansible.builtin.copy:
+    content: "VLLM_API_KEY={{ ct_runtime_merlin_api_key }}\n"
+    dest: /etc/merlin/api.env
+    owner: root
+    group: root
+    mode: '0600'
+  when: ct_runtime_merlin_api_key | length > 0
+  diff: false
+  no_log: true
+  notify: Restart Merlin
+
+- name: Install the shared-model Merlin service
+  ansible.builtin.template:
+    src: merlin.service.j2
+    dest: /etc/systemd/system/merlin.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart Merlin
+
+- name: Apply the shared GPU startup check and HTTP watchdog
+  ansible.builtin.include_role:
+    name: ktooi.pve_inference.ct_runtime_supervision
+  vars:
+    ct_runtime_supervision_target: "{{ ct_runtime_merlin_supervision }}"
+
+- name: Apply changes before readiness checks
+  ansible.builtin.meta: flush_handlers
+
+- name: Retire obsolete credentials
+  ansible.builtin.file:
+    path: /etc/merlin/api.env
+    state: absent
+  when: not ct_runtime_merlin_api_key
+  diff: false
+  no_log: true
+
+- name: Enable Merlin and start it if stopped
+  ansible.builtin.systemd_service:
+    name: merlin.service
+    state: started
+    enabled: true
+
+- name: Verify the running API
+  ansible.builtin.import_tasks: readiness.yml

@@ -1,0 +1,181 @@
+"""Exercise Merlin policy, rendered commands and snapshot checks without CUDA."""
+
+import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import os
+from pathlib import Path
+import runpy
+import shlex
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+ROLE = ROOT / 'roles/ct_runtime_merlin'
+EXAMPLE = ROOT / 'examples/merlin/nemochonk-nano-512k.yml'
+INSPECT = runpy.run_path(str(ROLE / 'files/snapshot.py'))['inspect']
+
+
+class SnapshotTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.mount = Path(tmp.name).resolve()
+        self.model = self.mount / 'snapshot'
+        self.model.mkdir()
+        self.file = self.model / 'params.json'
+        self.file.write_bytes(b'{}')
+        self.files = [dict(name='params.json', size=2, sha256=hashlib.sha256(b'{}').hexdigest())]
+
+    def inspect(self, verify=True, download=False):
+        stat = Path.stat
+
+        def mount_stat(path, **kwargs):
+            value = stat(path, **kwargs)
+            if path == self.mount:
+                return os.stat_result((*value[:2], value.st_dev + 1, *value[3:]))
+            return value
+
+        with patch.object(Path, 'is_mount', lambda path: path == self.mount), patch.object(Path, 'stat', mount_stat):
+            return INSPECT(self.mount, self.model, self.files, verify, download, 0)
+
+    def test_verify_only_and_hash_opt_out(self):
+        self.assertEqual(self.inspect(), [])
+        self.file.write_bytes(b'[]')
+        with self.assertRaisesRegex(ValueError, 'params.json'):
+            self.inspect()
+        self.assertEqual(self.inspect(verify=False), [])
+        self.file.write_bytes(b'x')
+        with self.assertRaisesRegex(ValueError, 'params.json'):
+            self.inspect(verify=False)
+        with patch('subprocess.check_output', return_value='nfs4\n'):
+            with self.assertRaisesRegex(ValueError, 'local model storage'):
+                self.inspect(download=True)
+        with patch('subprocess.check_output', return_value='ext4\n'):
+            self.assertEqual(self.inspect(download=True), self.files)
+
+    def test_missing_mount_links_and_unexpected_files(self):
+        with self.assertRaisesRegex(ValueError, 'separate model filesystem'):
+            INSPECT(self.mount, self.model, self.files, False, False, 0)
+        extra = self.model / 'extra.safetensors'
+        extra.touch()
+        with self.assertRaisesRegex(ValueError, 'Unexpected'):
+            self.inspect()
+        extra.unlink()
+        self.file.unlink()
+        self.file.symlink_to(self.mount / 'outside')
+        with self.assertRaisesRegex(ValueError, 'Unsafe'):
+            self.inspect(verify=False)
+
+    def test_official_runtime_files_match_strata_pins(self):
+        pins = yaml.safe_load((ROOT / 'roles/ct_runtime_strata/vars/main.yml').read_text())
+        manifest = json.loads((ROLE / 'files/nemochonk.json').read_text())
+        self.assertEqual(manifest, pins['ct_runtime_strata_nemochonk_files'])
+        self.assertEqual(len(manifest), 7)
+
+
+class MerlinRoleTests(unittest.TestCase):
+    def render(self, overrides, ok=True, probe=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            link = root / 'ansible_collections/ktooi/pve_inference'
+            link.parent.mkdir(parents=True)
+            link.symlink_to(ROOT)
+            unit = root / 'merlin.service'
+            values = yaml.safe_load(EXAMPLE.read_text())
+            values.update(ansible_python_interpreter=sys.executable, ansible_facts={
+                'architecture': 'x86_64', 'distribution': 'Debian', 'distribution_major_version': '13'})
+            values.update(overrides)
+            tasks = [
+                {'ansible.builtin.include_role': dict(name='ktooi.pve_inference.ct_runtime_merlin',
+                                                      tasks_from='settings', public=True)},
+                {'ansible.builtin.template': dict(src=str(ROLE / 'templates/merlin.service.j2'), dest=str(unit))},
+            ]
+            if probe:
+                tasks.append({'ansible.builtin.include_role': dict(name='ktooi.pve_inference.ct_runtime_merlin',
+                                                                   tasks_from='readiness')})
+            play = root / 'test.yml'
+            play.write_text(yaml.safe_dump([dict(hosts='localhost', gather_facts=False, tasks=tasks)]))
+            result = subprocess.run(['ansible-playbook', '-c', 'local', '-i', 'localhost,', str(play),
+                                     '-e', json.dumps(values)], text=True, capture_output=True, timeout=90,
+                                    env=dict(os.environ, ANSIBLE_COLLECTIONS_PATH=tmp, ANSIBLE_HOME=str(root / 'home')))
+            self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+            if ok:
+                return unit.read_text()
+            self.assertEqual(unit.exists(), probe)
+
+    def test_authenticated_readiness_and_empty_response(self):
+        token = 'example-only-secret'
+        calls = []
+
+        class API(BaseHTTPRequestHandler):
+            def send_json(self, status, body):
+                calls.append((self.path, status))
+                self.send_response(status)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+            def do_GET(self):
+                if self.path == '/health':
+                    return self.send_json(200, {})
+                if self.headers.get('Authorization') != 'Bearer ' + token:
+                    return self.send_json(401, {})
+                self.send_json(200, dict(data=[dict(id='nemochonk-nano', max_model_len=524288)]))
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                if self.headers.get('Authorization') != 'Bearer ' + token or body['model'] != 'nemochonk-nano':
+                    return self.send_json(401, {})
+                self.send_json(200, dict(choices=[dict(message=dict(content=self.server.answer))]))
+
+        with HTTPServer(('127.0.0.1', 0), API) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                for answer in ('OK', ''):
+                    server.answer = answer
+                    calls.clear()
+                    self.render(dict(ct_runtime_merlin_api_key=token, ct_runtime_merlin_port=server.server_port,
+                                     ct_runtime_merlin_readiness_retries=1), ok=bool(answer), probe=True)
+                    self.assertEqual(calls, [('/health', 200), ('/v1/models', 401),
+                                             ('/v1/models', 200), ('/v1/chat/completions', 200)])
+            finally:
+                server.shutdown()
+
+    def test_default_command_and_storage_order(self):
+        unit = self.render({})
+        command = shlex.split(next(line.split('=', 1)[1] for line in unit.splitlines() if line.startswith('ExecStart=')))
+        self.assertEqual(command[1:3], ['serve', 'nemochonk'])
+        self.assertIn('nemochonk-pp2tp2-3090-nop2p', command)
+        self.assertIn('MAXLEN=524288 SEQS=4 CHUNK=4096', unit)
+        self.assertIn('GPUS=0,1,2,3', unit)
+        self.assertIn('P2P=off', unit)
+        self.assertIn('User=merlin\n', unit)
+        self.assertIn('UnsetEnvironment=VLLM_API_KEY', unit)
+        self.assertIn('-t nfs,nfs4 -O ro', unit)
+        self.assertLess(unit.index('findmnt'), unit.index('snapshot.py'))
+        self.assertLess(unit.index('snapshot.py'), unit.index('ExecStart='))
+
+    def test_explicit_p2p_and_external_listener(self):
+        token = 'example-only-secret'
+        unit = self.render(dict(ct_runtime_merlin_p2p=True, ct_runtime_merlin_api_key=token,
+                                ct_runtime_merlin_bind_host='0.0.0.0'))
+        self.assertIn('P2P=on', unit)
+        self.assertIn('--profile nemochonk-pp2tp2-3090 --', unit)
+        self.assertIn('EnvironmentFile=/etc/merlin/api.env', unit)
+        self.assertNotIn(token, unit)
+
+    def test_reject_unsafe_settings(self):
+        for field, value in [('gpu_ids', [0, 0, 1, 2]), ('max_num_seqs', 9), ('context', 1048577),
+                             ('bind_host', '0.0.0.0'), ('model_dir', '/mnt/models/../private'),
+                             ('api_key', 'example-only-secret\nOTHER=unsafe')]:
+            with self.subTest(field=field):
+                self.render({'ct_runtime_merlin_' + field: value}, ok=False)
+        self.render(dict(ct_runtime_merlin_download_models=True,
+                         ct_runtime_merlin_mirror_url='https://mirror.example.invalid/path'), ok=False)

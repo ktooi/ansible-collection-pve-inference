@@ -1,0 +1,26 @@
+---
+# Replace the example export. Use mount_in_ct: true only on an authorized NFS client.
+ct_model_nfs:
+  src: nas.example.invalid:/exports/models
+  path: /mnt/models
+  mount_in_ct: false
+  read_only: true
+  version: "4.1"
+ct_runtime_merlin_model_dir: "{{ ct_runtime_merlin_model_mount }}/huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview"
+ct_runtime_merlin_download_models: false
+ct_runtime_merlin_verify_model_hash: true
+ct_runtime_merlin_gpu_ids: [0, 1, 2, 3]
+ct_runtime_merlin_p2p: false
+ct_runtime_merlin_context: 524288
+ct_runtime_merlin_max_num_seqs: 4
+ct_runtime_merlin_chunk: 4096
+ct_runtime_merlin_served_model_name: nemochonk-nano
+ct_runtime_merlin_bind_host: 127.0.0.1
+ct_runtime_merlin_port: 8340
+ct_runtime_merlin_test_generation: true
+# ct_runtime_merlin_api_key: "{{ vault_merlin_api_key }}"
+ct_runtime_supervision:
+  gpu_check_enabled: true
+  gpu_wait_timeout: 120
+  watchdog_enabled: true
+  watchdog_startup_grace_period: 1200

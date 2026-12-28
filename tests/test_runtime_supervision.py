@@ -64,7 +64,7 @@ class SupervisionTests(unittest.TestCase):
                      if t.get("ansible.builtin.include_role", {}).get("name") == FQCN + SUPERVISION]
             self.assertEqual(len(hooks), 2, name)
             main.write_text(yaml.safe_dump(hooks))
-        profile = "muse" if name == "muse_inference" else name
+        profile = {"muse_inference": "muse", "merlin": "vllm"}.get(name, name)
         values = {role + "_" + k: v for k, v in settings.items()}
         values.update(expect_profile=profile, expect_service=service or name + ".service",
                       expect_watchdog=watchdog, expect_ids=ids, expect_wait=(policy or {}).get("gpu_wait_timeout", 120))
@@ -86,6 +86,8 @@ class SupervisionTests(unittest.TestCase):
     def test_profiles_and_cuda_selection(self):
         enabled = dict(gpu_check_enabled=True, watchdog_enabled=True, gpu_wait_timeout=47)
         cases = [
+            self.runtime("merlin", "0 1 2 3"),
+            self.runtime("merlin", "3 2 1 0", gpu_ids=[3, 2, 1, 0], policy=enabled),
             self.runtime("strata", "1 3", service="strata-nemochonk.service", gpu_ids=[1, 3]),
             self.runtime("muse_inference", service="muse-inference.service"),
             self.runtime("muse_inference", "0", service="muse-inference.service", policy=enabled),

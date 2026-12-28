@@ -81,7 +81,7 @@ cat '{self.live}'
 
     def test_runtime_integration(self):
         tasks = []
-        for runtime in ("vllm", "tgi", "sglang", "ollama", "sdcpp", "muse_inference", "chonkcpp"):
+        for runtime in ("vllm", "tgi", "sglang", "ollama", "sdcpp", "muse_inference", "merlin", "chonkcpp"):
             name = "ct_runtime_" + runtime
             role = self.roles / name
             shutil.copytree(ROOT / "roles" / name, role)
@@ -100,7 +100,7 @@ cat '{self.live}'
             main.write_text(yaml.safe_dump(hooks))
             tasks.append({"ansible.builtin.include_role": {"name": "ktooi.pve_inference." + name}})
         self.run_tasks(tasks, dict(ct_model_nfs=SHARE))
-        for unit in ("vllm", "tgi", "sglang", "ollama", "sdcpp", "muse"):
+        for unit in ("vllm", "tgi", "sglang", "ollama", "sdcpp", "muse", "merlin"):
             rendered = (self.root / unit).read_text()
             self.assertIn("RequiresMountsFor=/mnt/models", rendered)
             self.assertIn("-M /mnt/models -S nas.example.invalid:/exports/models -t nfs,nfs4 -O ro", rendered)

@@ -1,0 +1,64 @@
+---
+- name: Require a supported CT and the four-card Merlin layout
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['architecture'] == 'x86_64'
+      - ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] | string == '13'
+      - ct_runtime_merlin_gpu_ids is sequence and ct_runtime_merlin_gpu_ids is not string and ct_runtime_merlin_gpu_ids is not mapping
+      - ct_runtime_merlin_gpu_ids | length == 4 and ct_runtime_merlin_gpu_ids | unique | length == 4
+      - ct_runtime_merlin_gpu_ids | reject('integer') | list | length == 0
+      - ct_runtime_merlin_gpu_ids | min >= 0 and ct_runtime_merlin_gpu_ids | max < 256
+      - >-
+        ct_runtime_merlin_supplementary_groups is sequence and ct_runtime_merlin_supplementary_groups is not string
+        and ct_runtime_merlin_supplementary_groups is not mapping
+      - ct_runtime_merlin_supplementary_groups | reject('string') | list | length == 0
+      - ct_runtime_merlin_p2p is boolean
+      - ct_runtime_merlin_max_num_seqs is integer and 1 <= ct_runtime_merlin_max_num_seqs <= 8
+      - ct_runtime_merlin_context is integer and 4096 <= ct_runtime_merlin_context <= 1048576
+      - ct_runtime_merlin_chunk is integer and ct_runtime_merlin_max_num_seqs <= ct_runtime_merlin_chunk <= 4096
+      - ct_runtime_merlin_install_free_gib is integer and ct_runtime_merlin_install_free_gib > 0
+      - ct_runtime_merlin_ld_library_path is match('^/[a-zA-Z0-9_./+-]+(:/[a-zA-Z0-9_./+-]+)*\Z')
+    fail_msg: Use Debian 13 x86_64, four distinct NVIDIA indices, at most eight requests and a prefill chunk up to 4096.
+
+- name: Check listener, model alias and API probe settings
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_merlin_served_model_name is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*\Z')
+      - ct_runtime_merlin_bind_host is match('^((0|[1-9][0-9]{0,2})[.]){3}(0|[1-9][0-9]{0,2})\Z')
+      - ct_runtime_merlin_bind_host.split('.') | map('int') | max <= 255
+      - ct_runtime_merlin_port is integer and 1024 <= ct_runtime_merlin_port <= 65535
+      - ct_runtime_merlin_test_generation is boolean
+      - ct_runtime_merlin_readiness_retries is integer and ct_runtime_merlin_readiness_retries > 0
+      - ct_runtime_merlin_readiness_delay is integer and ct_runtime_merlin_readiness_delay > 0
+
+- name: Require an API token for any non-loopback listener
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_merlin_api_key is string
+      - ct_runtime_merlin_api_key == '' or ct_runtime_merlin_api_key is match('^[A-Za-z0-9_.+=/-]{16,512}\Z')
+      - ct_runtime_merlin_bind_host == '127.0.0.1' or ct_runtime_merlin_api_key | length >= 16
+    fail_msg: Use loopback or set a 16-512 character API key and restrict access to a trusted network.
+  no_log: true
+
+- name: Require safe absolute mount and snapshot paths
+  ansible.builtin.assert:
+    that:
+      - item is string and item is match('^(/[a-zA-Z0-9_.+-]+){2,}\Z')
+      - "'.' not in item.split('/') and '..' not in item.split('/')"
+  loop: ["{{ ct_runtime_merlin_model_mount }}", "{{ ct_runtime_merlin_model_dir }}"]
+
+- name: Keep model data on a dedicated filesystem and shared models read-only
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_merlin_model_dir.startswith(ct_runtime_merlin_model_mount ~ '/')
+      - ct_runtime_merlin_storage_reserve_gib is integer and ct_runtime_merlin_storage_reserve_gib >= 0
+      - ct_runtime_merlin_download_models is boolean and ct_runtime_merlin_verify_model_hash is boolean
+      - ct_runtime_merlin_mirror_url is string
+      - not ct_runtime_merlin_download_models or ct_runtime_merlin_mirror_url is match('^https?://[^@/?#\s]+(/[^?#\s]*)?\Z')
+      - ct_model_nfs is not defined or ct_runtime_merlin_model_mount == ct_model_nfs.path
+      - ct_model_nfs is not defined or (ct_model_nfs.read_only | default(true) and not ct_runtime_merlin_download_models)
+      - >-
+        not ((item ~ '/').startswith(ct_runtime_merlin_model_mount ~ '/') or
+             (ct_runtime_merlin_model_mount ~ '/').startswith(item ~ '/'))
+    fail_msg: Use a separate model mount, read-only for NFS. Mirror downloads are local only.
+  loop: ["{{ ct_runtime_merlin_root }}", "{{ ct_runtime_merlin_home }}", /etc/merlin]

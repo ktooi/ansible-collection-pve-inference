@@ -1,0 +1,28 @@
+---
+ct_runtime_merlin_tag: merlin-v3.0.3.3
+ct_runtime_merlin_commit: 740c987cb2ae81d1bd4a8c366e72880e7b07f526
+ct_runtime_merlin_wheel: vllm-0.35.0+merlin3.0.3.3.89ebf9e7a9-cp313-cp313-linux_x86_64.whl
+ct_runtime_merlin_wheel_sha256: 4ab9781ea23d680b6b14d5c2ca17e40a09d6330fb67862ff97692538d4d0c52d
+ct_runtime_merlin_uv_version: "0.11.29"
+ct_runtime_merlin_uv_sha256: 04f8b82f5d47f0512dcd32c67a4a6f16a0ea27c81537c338fd0ad6b23cebe829
+ct_runtime_merlin_root: /opt/merlin
+ct_runtime_merlin_tree: "{{ ct_runtime_merlin_root }}/{{ ct_runtime_merlin_commit }}"
+ct_runtime_merlin_home: /var/lib/merlin
+ct_runtime_merlin_packages: [acl, sudo, ca-certificates, git, python3, python3-dev, build-essential, patch, util-linux, libnuma1, numactl, libgomp1, binutils]
+ct_runtime_merlin_profile: "nemochonk-pp2tp2-3090{{ '' if ct_runtime_merlin_p2p else '-nop2p' }}"
+ct_runtime_merlin_api: "http://{{ '127.0.0.1' if ct_runtime_merlin_bind_host == '0.0.0.0' else ct_runtime_merlin_bind_host }}:{{ ct_runtime_merlin_port }}"
+ct_runtime_merlin_supervision:
+  profile: vllm
+  directory: /etc/merlin
+  service: merlin.service
+  host: "{{ ct_runtime_merlin_bind_host }}"
+  port: "{{ ct_runtime_merlin_port }}"
+  cuda: true
+  ids: "{{ ct_runtime_merlin_gpu_ids }}"
+  environment:
+    CUDA_DEVICE_ORDER: PCI_BUS_ID
+    LD_LIBRARY_PATH: "{{ ct_runtime_merlin_ld_library_path }}"
+  defaults:
+    gpu_check_enabled: true
+    watchdog_enabled: true
+    watchdog_startup_grace_period: 1200

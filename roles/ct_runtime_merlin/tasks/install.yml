@@ -1,0 +1,160 @@
+---
+- name: Create a dedicated unprivileged installer
+  ansible.builtin.user:
+    name: merlin-build
+    home: "{{ ct_runtime_merlin_root }}"
+    create_home: false
+    system: true
+    shell: /usr/sbin/nologin
+
+- name: Separate the engine from writable runtime caches
+  ansible.builtin.file:
+    path: "{{ ct_runtime_merlin_root }}"
+    state: directory
+    owner: merlin-build
+    group: merlin
+    mode: '0750'
+
+- name: Manage the versioned checkout and Python environment
+  become: true
+  become_user: merlin-build
+  environment:
+    HOME: "{{ ct_runtime_merlin_root }}"
+    PATH: "{{ ct_runtime_merlin_root }}/uv-x86_64-unknown-linux-gnu:/usr/bin:/bin"
+    UV_SYSTEM_CERTS: "true"
+    UV_NO_CONFIG: "1"
+    UV_PYTHON_DOWNLOADS: never
+    UV_HTTP_TIMEOUT: "180"
+    UV_CACHE_DIR: "{{ ct_runtime_merlin_root }}/.cache/uv"
+    HF_HUB_OFFLINE: "1"
+    VLLM_NO_USAGE_STATS: "1"
+    DO_NOT_TRACK: "1"
+    LD_LIBRARY_PATH: "{{ ct_runtime_merlin_ld_library_path }}"
+  block:
+    - name: Inspect the upstream installation receipt
+      ansible.builtin.stat:
+        path: "{{ ct_runtime_merlin_tree }}/.build-source"
+        get_checksum: false
+      register: ct_runtime_merlin_receipt
+
+    - name: Require room for the locked wheels, toolkit and environment on first install
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -I
+          - -c
+          - >-
+            import shutil, sys;
+            free = shutil.disk_usage(sys.argv[1]).free;
+            sys.exit(0 if free >= int(sys.argv[2]) * 2**30 else
+            f'Only {free / 2**30:.1f} GiB free in {sys.argv[1]}. Check the PVE backing pool as well.')
+          - "{{ ct_runtime_merlin_root }}"
+          - "{{ ct_runtime_merlin_install_free_gib }}"
+      changed_when: false
+      when: not ct_runtime_merlin_receipt.stat.exists
+
+    - name: Get the release tag without submodules or in-place upgrades
+      ansible.builtin.git:
+        repo: https://github.com/halt95/merlin-engine.git
+        dest: "{{ ct_runtime_merlin_tree }}"
+        version: "{{ ct_runtime_merlin_tag }}"
+        recursive: false
+        depth: 1
+        update: false
+        umask: '0022'
+
+    - name: Read the resolved commit even for a cached installation
+      ansible.builtin.command:
+        argv: [git, -C, "{{ ct_runtime_merlin_tree }}", rev-parse, HEAD]
+      register: ct_runtime_merlin_head
+      changed_when: false
+
+    - name: Reject a moved tag or a checkout from another release
+      ansible.builtin.assert:
+        that: ct_runtime_merlin_head.stdout == ct_runtime_merlin_commit
+
+    - name: Reject tracked edits before running upstream scripts
+      ansible.builtin.command:
+        argv: [git, -C, "{{ ct_runtime_merlin_tree }}", diff, --quiet, HEAD, --]
+      changed_when: false
+
+    - name: Install a new release with upstream's locked wheel path
+      when: not ct_runtime_merlin_receipt.stat.exists
+      block:
+        - name: Fetch checksum-pinned uv and Merlin archives
+          ansible.builtin.get_url:
+            url: "{{ item.url }}"
+            dest: "{{ ct_runtime_merlin_root }}/{{ item.name }}"
+            checksum: "sha256:{{ item.sha256 }}"
+            mode: '0644'
+            use_netrc: false
+            timeout: 180
+          loop:
+            - name: uv.tar.gz
+              url: "https://github.com/astral-sh/uv/releases/download/{{ ct_runtime_merlin_uv_version }}/uv-x86_64-unknown-linux-gnu.tar.gz"
+              sha256: "{{ ct_runtime_merlin_uv_sha256 }}"
+            - name: "{{ ct_runtime_merlin_wheel }}"
+              url: "https://github.com/halt95/merlin-engine/releases/download/{{ ct_runtime_merlin_tag }}/{{ ct_runtime_merlin_wheel }}"
+              sha256: "{{ ct_runtime_merlin_wheel_sha256 }}"
+          loop_control:
+            label: "{{ item.name }}"
+
+        - name: Extract only the pinned dependency installer
+          ansible.builtin.unarchive:
+            src: "{{ ct_runtime_merlin_root }}/uv.tar.gz"
+            dest: "{{ ct_runtime_merlin_root }}"
+            remote_src: true
+            include: [uv-x86_64-unknown-linux-gnu/uv]
+
+        - name: Avoid overwriting an incomplete virtual environment
+          ansible.builtin.stat:
+            path: "{{ ct_runtime_merlin_tree }}/venv"
+          register: ct_runtime_merlin_previous
+
+        - name: Require a fresh virtual environment path
+          ansible.builtin.assert:
+            that: not ct_runtime_merlin_previous.stat.exists
+            fail_msg: Inspect and move the incomplete venv aside before retrying the install.
+
+        - name: Install the release wheel and the hash-locked dependency set
+          ansible.builtin.command:
+            chdir: "{{ ct_runtime_merlin_tree }}"
+            argv: [/bin/bash, release/install-env.sh, "{{ ct_runtime_merlin_tree }}/venv"]
+          environment:
+            MERLIN_WHEEL: "{{ ct_runtime_merlin_root }}/{{ ct_runtime_merlin_wheel }}"
+          notify: Restart Merlin
+
+    - name: Check the active source, dependency versions, FlashInfer patch and compiled products
+      ansible.builtin.command:
+        chdir: "{{ ct_runtime_merlin_tree }}"
+        argv: [/bin/bash, release/install-env.sh, --verify, "{{ ct_runtime_merlin_tree }}/venv"]
+      changed_when: false
+
+    - name: Check for the service account access receipt
+      ansible.builtin.stat:
+        path: "{{ ct_runtime_merlin_tree }}/.merlin-runtime-access"
+      register: ct_runtime_merlin_access
+
+    - name: Allow the service to read installed files even with a private installer umask
+      when: not ct_runtime_merlin_access.stat.exists
+      block:
+        - name: Grant read and traversal access without following symlinks
+          ansible.builtin.command:
+            argv: [setfacl, -R, -P, -m, "u:merlin:rX", "{{ ct_runtime_merlin_tree }}"]
+
+        - name: Record successful ACL installation
+          ansible.builtin.copy:
+            content: "merlin\n"
+            dest: "{{ ct_runtime_merlin_tree }}/.merlin-runtime-access"
+            mode: '0600'
+
+- name: Check access to the installed launcher as the service account
+  become: true
+  become_user: merlin
+  ansible.builtin.command:
+    argv: ["{{ ct_runtime_merlin_tree }}/venv/bin/merlin", serve, --help]
+  environment:
+    MERLIN_HOME: "{{ ct_runtime_merlin_tree }}"
+    PYTHONDONTWRITEBYTECODE: "1"
+    PYTHONNOUSERSITE: "1"
+  changed_when: false

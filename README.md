@@ -60,6 +60,11 @@ flowchart TD
     Q --> H2[role: ct_model_artifacts]
     Q --> R[(Muse Inference systemd service)]
 
+    MerlinPlay[playbooks/runtime_merlin.yml] --> Merlin[role: ct_runtime_merlin]
+    Merlin --> G
+    Merlin --> H2
+    Merlin --> MerlinService[(Merlin systemd service)]
+
     S[playbooks/runtime_strata.yml] --> T[role: ct_runtime_strata]
     T --> G
     T --> H2
@@ -418,7 +423,7 @@ The collection now performs explicit precondition checks where assumptions were 
 
 ### GPU startup checks and worker recovery
 
-All eight runtime playbooks support [shared service supervision](roles/ct_runtime_supervision/README.md).
+All runtime playbooks support [shared service supervision](roles/ct_runtime_supervision/README.md).
 For an NVIDIA guest, enable both checks in its inventory with
 
 ```yaml
@@ -427,7 +432,7 @@ ct_runtime_supervision:
   watchdog_enabled: true
 ```
 
-Strata enables both by default. Muse enables the watchdog by default.
+Merlin and Strata enable both by default. Muse enables the watchdog by default.
 Other runtimes opt in. Check the role's endpoint and startup grace period
 before enabling automatic recovery.
 
@@ -555,6 +560,7 @@ Detailed role docs:
 - [`roles/ct_runtime_launcher_common/README.md`](roles/ct_runtime_launcher_common/README.md)
 - [`roles/ct_runtime_vllm/README.md`](roles/ct_runtime_vllm/README.md)
 - [`roles/ct_runtime_muse_inference/README.md`](roles/ct_runtime_muse_inference/README.md)
+- [`roles/ct_runtime_merlin/README.md`](roles/ct_runtime_merlin/README.md)
 - [`roles/ct_runtime_strata/README.md`](roles/ct_runtime_strata/README.md)
 - [`roles/ct_runtime_sdcpp/README.md`](roles/ct_runtime_sdcpp/README.md)
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
@@ -574,6 +580,7 @@ Detailed role docs:
 - `playbooks/ct_create.yml`
 - `playbooks/runtime_vllm.yml`
 - `playbooks/runtime_muse_inference.yml`
+- `playbooks/runtime_merlin.yml`
 - `playbooks/runtime_strata.yml`
 - `playbooks/runtime_sdcpp.yml`
 - `playbooks/runtime_sglang.yml`
@@ -600,6 +607,14 @@ Image/video generation requires Omni and a compatible GPU, Python, and CUDA envi
 
 For separate STT and image CTs sharing the same host GPUs, see
 [the shared-GPU deployment example](examples/shared-nvidia/README.md).
+
+## Merlin Engine
+
+The [Merlin role](roles/ct_runtime_merlin/README.md) serves Mistral's official
+NemoChonk Nano MXFP4 snapshot across four RTX 3090 cards.
+The [512K example](examples/merlin/nemochonk-nano-512k.yml) uses a read-only
+model export, one server with four concurrent sequences, P2P off and loopback
+access. Check GPU capacity under load and restrict remote access with a proxy.
 
 ## Strata
 

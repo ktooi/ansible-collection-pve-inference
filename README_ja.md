@@ -58,6 +58,11 @@ flowchart TD
     Q --> H2[role: ct_model_artifacts]
     Q --> R[(Muse Inference systemd service)]
 
+    MerlinPlay[playbooks/runtime_merlin.yml] --> Merlin[role: ct_runtime_merlin]
+    Merlin --> G
+    Merlin --> H2
+    Merlin --> MerlinService[(Merlin systemd service)]
+
     S[playbooks/runtime_strata.yml] --> T[role: ct_runtime_strata]
     T --> G
     T --> H2
@@ -501,6 +506,7 @@ Role 詳細:
 - [`roles/ct_runtime_launcher_common/README.md`](roles/ct_runtime_launcher_common/README.md)
 - [`roles/ct_runtime_vllm/README.md`](roles/ct_runtime_vllm/README.md)
 - [`roles/ct_runtime_muse_inference/README.md`](roles/ct_runtime_muse_inference/README.md)
+- [`roles/ct_runtime_merlin/README.md`](roles/ct_runtime_merlin/README.md)
 - [`roles/ct_runtime_strata/README.md`](roles/ct_runtime_strata/README.md)
 - [`roles/ct_runtime_sdcpp/README.md`](roles/ct_runtime_sdcpp/README.md)
 - [`roles/ct_runtime_sglang/README.md`](roles/ct_runtime_sglang/README.md)
@@ -520,6 +526,7 @@ Role 詳細:
 - `playbooks/ct_create.yml`
 - `playbooks/runtime_vllm.yml`
 - `playbooks/runtime_muse_inference.yml`
+- `playbooks/runtime_merlin.yml`
 - `playbooks/runtime_strata.yml`
 - `playbooks/runtime_sdcpp.yml`
 - `playbooks/runtime_sglang.yml`
@@ -545,6 +552,13 @@ vLLM-Omni による画像/動画生成を選択できます。最新版の更新
 
 STT 用と画像生成用の CT で同じホスト GPU を共有する構成は、
 [共有 GPU のデプロイ例](examples/shared-nvidia/README.md)を参照してください。
+
+## Merlin Engine
+
+[Merlin Role](roles/ct_runtime_merlin/README.md) は Mistral 公式の NemoChonk Nano MXFP4 を
+RTX 3090 4 枚で分割して配信します。[512K の設定例](examples/merlin/nemochonk-nano-512k.yml) は
+読み取り専用 NFS、同時処理上限 4 件、P2P 無効、ループバック待受を使用します。
+長文 4 件を同時に処理できるかは実機で確認してください。外部からの接続には認証付きプロキシを推奨します。
 
 ## Strata
 
