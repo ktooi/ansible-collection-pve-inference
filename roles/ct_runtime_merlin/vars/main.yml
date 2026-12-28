@@ -8,6 +8,8 @@ ct_runtime_merlin_uv_sha256: 04f8b82f5d47f0512dcd32c67a4a6f16a0ea27c81537c338fd0
 ct_runtime_merlin_root: /opt/merlin
 ct_runtime_merlin_tree: "{{ ct_runtime_merlin_root }}/{{ ct_runtime_merlin_commit }}"
 ct_runtime_merlin_home: /var/lib/merlin
+ct_runtime_merlin_library_path: "/etc/merlin/cuda-link:{{ ct_runtime_merlin_ld_library_path }}"
+ct_runtime_merlin_link_probe: [/usr/bin/c++, /etc/merlin/cuda-link/check.cc, -lcuda, -o, /dev/null]
 ct_runtime_merlin_install_dns_env: >-
   {{ {} if ct_runtime_merlin_install_dns == 'system' else
      {'LOCALDOMAIN': '', 'RES_OPTIONS':

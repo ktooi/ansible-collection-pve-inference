@@ -23,6 +23,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 Environment=HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1
 Environment=VLLM_HOST_IP=127.0.0.1
 Environment=LD_LIBRARY_PATH={{ ct_runtime_merlin_ld_library_path }}
+Environment=LIBRARY_PATH={{ ct_runtime_merlin_library_path }}
 Environment=CUDA_DEVICE_ORDER=PCI_BUS_ID GPUS={{ ct_runtime_merlin_gpu_ids | join(',') }}
 Environment=P2P={{ 'on' if ct_runtime_merlin_p2p else 'off' }}
 Environment=MAXLEN={{ ct_runtime_merlin_context }} SEQS={{ ct_runtime_merlin_max_num_seqs }} CHUNK={{ ct_runtime_merlin_chunk }}
@@ -32,6 +33,7 @@ EnvironmentFile=/etc/merlin/api.env
 {% else %}
 UnsetEnvironment=VLLM_API_KEY
 {% endif %}
+ExecStartPre={{ ct_runtime_merlin_link_probe | join(' ') }}
 ExecStartPre=/usr/bin/python3 -I -B /etc/merlin/snapshot.py {{ ct_runtime_merlin_model_mount }} {{ ct_runtime_merlin_model_dir }}
 ExecStart={{ ct_runtime_merlin_tree }}/venv/bin/merlin serve nemochonk {{ ct_runtime_merlin_model_dir }} --profile {{ ct_runtime_merlin_profile }} -- --allowed-media-domains media.invalid
 Restart=on-failure

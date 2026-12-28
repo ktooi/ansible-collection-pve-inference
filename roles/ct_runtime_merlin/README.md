@@ -50,6 +50,22 @@ verify the alias and context at `/v1/models` and check for a 401 without
 credentials when a key is set. The example also requires a nonempty answer
 from `/v1/chat/completions` with a 512-token generation budget.
 
+### FlashInfer CUDA driver link
+
+The default CT device bindings expose the driver as `libcuda.so.1`. FlashInfer
+invokes `c++ -lcuda` to build CUDA extensions at runtime. The role supplies
+a private GNU ld input script named `libcuda.so` that resolves this request
+to `libcuda.so.1`. Only the compiler search path (`LIBRARY_PATH`) includes
+`/etc/merlin/cuda-link`. The dynamic loader path (`LD_LIBRARY_PATH`) stays
+unchanged. No system library links or driver packages are required for this fix.
+
+Before the model file checks and on every service start, the `merlin` account
+links a tiny program referencing `cuInit` and discards the output without
+running it. If this fails, check the driver mount, permissions and compiler
+diagnostics. For drivers outside the system search path, include their
+directory in `ct_runtime_merlin_ld_library_path`. A successful `nvidia-smi`
+alone does not test the linker.
+
 ## Variables
 
 See [defaults](defaults/main.yml). Each suffix below has the prefix `ct_runtime_merlin_`.

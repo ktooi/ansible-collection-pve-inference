@@ -112,6 +112,9 @@
         group: root
         mode: '0755'
 
+    - name: Prepare and test the FlashInfer driver link before checking weights
+      ansible.builtin.import_tasks: cuda_link.yml
+
     - name: Verify or stage the Mistral snapshot
       ansible.builtin.import_tasks: model.yml
 

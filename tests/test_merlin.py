@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import runpy
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -218,6 +219,43 @@ class MerlinRoleTests(unittest.TestCase):
         self.assertIn('-t nfs,nfs4 -O ro', unit)
         self.assertLess(unit.index('findmnt'), unit.index('snapshot.py'))
         self.assertLess(unit.index('snapshot.py'), unit.index('ExecStart='))
+        self.assertLess(unit.index('cuda-link/check.cc'), unit.index('snapshot.py'))
+        self.assertIn('Environment=LIBRARY_PATH=/etc/merlin/cuda-link:/usr/local/nvidia/lib64:/usr/local/nvidia/lib\n', unit)
+        self.assertIn('Environment=LD_LIBRARY_PATH=/usr/local/nvidia/lib64:/usr/local/nvidia/lib\n', unit)
+
+    @unittest.skipUnless(shutil.which('/usr/bin/c++') and sys.platform == 'linux', 'needs a Linux C++ linker')
+    def test_flashinfer_driver_link_without_unversioned_system_library(self):
+        main = (ROLE / 'tasks/main.yml').read_text()
+        self.assertLess(main.index('cuda_link.yml'), main.index('model.yml'))
+        _, files, probe = yaml.safe_load((ROLE / 'tasks/cuda_link.yml').read_text())
+        self.assertEqual(probe['become_user'], 'merlin')
+        self.assertEqual(probe['ansible.builtin.command']['argv'], '{{ ct_runtime_merlin_link_probe }}')
+        self.assertEqual(probe['environment']['LIBRARY_PATH'], '{{ ct_runtime_merlin_library_path }}')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            driver = root / 'driver'
+            driver.mkdir()
+            for item in files['loop']:
+                (root / item['name']).write_text(item['content'])
+            unit = self.render(dict(ct_runtime_merlin_ld_library_path=str(driver)))
+            self.assertIn(f'Environment=LIBRARY_PATH=/etc/merlin/cuda-link:{driver}\n', unit)
+            command, = [line.split('=', 1)[1] for line in unit.splitlines()
+                        if line.startswith('ExecStartPre=') and 'check.cc' in line]
+            argv = shlex.split(command.replace('/etc/merlin/cuda-link', tmp))
+            self.assertEqual(argv[-3:], ['-lcuda', '-o', '/dev/null'])
+            # Use the real linker with only a versioned driver in the driver directory.
+            for symbol in ['cuInit', 'missing_cuInit']:
+                subprocess.run(['/usr/bin/c++', '-shared', '-fPIC', '-x', 'c++', '-',
+                                '-o', str(driver / 'libcuda.so.1')],
+                               input=f'extern "C" int {symbol}(unsigned int) {{ return 0; }}',
+                               text=True, check=True)
+                result = subprocess.run(argv, env=dict(os.environ, LIBRARY_PATH=f'{root}:{driver}'),
+                                        text=True, capture_output=True)
+                if symbol == 'cuInit':
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('cuInit', result.stderr)
 
     def test_explicit_p2p_and_external_listener(self):
         token = 'example-only-secret'
