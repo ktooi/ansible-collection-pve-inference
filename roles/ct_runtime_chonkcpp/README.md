@@ -114,7 +114,8 @@ ct_runtime_chonkcpp_load_balancer:
   port: 8320
 ```
 
-- Each active worker requires a unique name, CUDA ordinal and TCP port.
+- Each active worker requires a unique name and TCP port. By default,
+  reserve a distinct CUDA ordinal per worker.
   `model_ref` selects a named model. `served_model_name` defaults to that
   reference. Replicas using the same public ID must share the same reference,
   family and per-slot context. The example above serves `nano`.
@@ -135,7 +136,7 @@ ct_runtime_chonkcpp_load_balancer:
   part two. Supply a matching `draft` mapping to enable speculative decoding
   for that model. The singleton `mtp` switch only applies to singleton mode.
 - Each referenced model is checked and staged once. The space check counts
-  all missing or damaged files plus one reserve. The RAM estimate
+  all missing or damaged files plus one reserve. The default RAM estimate
   counts each worker's files plus 1 GiB, including replicas. The three
   workers in the example need about 148 GiB by this estimate. Budget
   additional memory for runtime overhead.
@@ -236,6 +237,132 @@ All names in the table use the `ct_runtime_chonkcpp_` prefix.
 | `served_model_name`, `api_key` | `nemochonk-nano`, empty | OpenAI model ID and optional bearer token. |
 | `readiness_retries`, `readiness_delay` | 120, 5 | Model load retries and interval in seconds. |
 | `test_generation` | false | Optional chat probe requiring nonempty content. For NemoChonk it sends `chat_template_kwargs.reasoning_effort=low` and allows up to 512 tokens including reasoning. Other families retain the 128-token probe. These settings apply only to this check. |
+
+## Shared host experts (experimental fork)
+
+The default upstream deployment is unchanged. To evaluate the
+[fork](https://github.com/ktooi/chonk.cpp/tree/feat/shared-experts), use
+[ADR-015](../../adr/adr-015-chonkcpp-shared-experts.md) and its
+[engine test plan](https://github.com/ktooi/chonk.cpp/blob/feat/shared-experts/docs/SHARED_EXPERTS.md).
+Each replica maps the same immutable MoE expert pages from the same Linux
+files. Each request runs on one GPU with its own KV state and expert cache.
+Different files or models do not share these pages.
+
+### Build and deploy a trial
+
+On an x86-64 Linux controller with Git, Python 3 and Docker, from the collection
+root, run the [builder](../../examples/chonkcpp/build-fork.sh). It fetches the
+pinned commit, builds the fork's CUDA 12.8 image and produces a local archive
+and extra vars. The build needs network access, disk space and time for CUDA
+compilation. Check free space under the Docker data root too. The vfs storage
+driver may copy the entire toolkit for each layer. The build can run without a GPU. Set `CHONK_BUILDER=native` to use an
+existing compatible build toolchain. Use a trusted machine and a fresh output
+directory. Keep the archive and generated vars together on that controller.
+
+```bash
+out="$HOME/chonk-trial"
+bash examples/chonkcpp/build-fork.sh "$out" 86
+```
+
+Architecture 86 targets RTX 3090. Review `fork.json` and verify the archive
+digest against the build output. The role requires both an absolute
+`ct_runtime_chonkcpp_fork_archive` path and `ct_runtime_chonkcpp_fork_sha256`.
+It checks the archive before extraction and the revision before launch.
+Use only trusted builds. Neither check authenticates a compromised builder.
+
+Use a test host in `ct_targets`, with this collection branch on the Ansible
+collection path. Keep your mount and authentication settings. Pre-stage the
+default GGUF on the dedicated model filesystem. The
+[trial vars](../../examples/chonkcpp/shared-experts.yml) replace the managed
+worker set and use loopback listeners. Plan downtime if changing an existing
+deployment. Check mode validates declarations only.
+
+To retain an existing LAN endpoint, copy the example and set
+`ct_runtime_chonkcpp_load_balancer.bind_host` and its `port` to the intended
+frontend. Keep the workers on loopback. Preserve your Vault-backed API key
+and TLS proxy or SSH tunnel. An extra-vars file replaces the complete
+load balancer mapping, including listener and affinity settings.
+
+```bash
+trial=(ansible-playbook -i inventory/ playbooks/runtime_chonkcpp.yml
+       --limit ct-chonkcpp -e @examples/chonkcpp/shared-experts.yml -e "@$out/fork.json")
+"${trial[@]}" --check
+"${trial[@]}" -e chonkcpp_replica_count=1
+"${trial[@]}"
+# Only after checking the two-worker results and memory headroom
+"${trial[@]}" -e chonkcpp_replica_count=4
+```
+
+This configures one, two or four 512K single-slot Nano workers on ports 8331
+through 8334, with a session router on 127.0.0.1:8320. The generation test
+uses short prompts. It does not exercise the full context. Check each
+worker's `/chonk_stats` directly. On an unauthenticated loopback trial run
+this in the guest while the workers are idle.
+
+```bash
+python3 -I - <<'PY'
+import http.client, json
+for port in (8331, 8332):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request("GET", "/chonk_stats")
+    print(port, json.load(conn.getresponse())["shared_experts"])
+    conn.close()
+PY
+```
+
+Expect a positive `expert_bytes` and the active replica count for this
+mapping (`-1` if counting is unavailable). Inspect `mode`, `registered_bytes`
+and `groups_in_graph`. Compare summed GGUF PSS in the server processes'
+`/proc/PID/smaps` and cgroup `memory.current` with the one-worker baseline.
+RSS double counts shared pages. The savings estimate is group-wide.
+For example, as guest root with only the trial replicas running, sum GGUF
+PSS in the worker units. Compare the reported total for two and four
+replicas after the same warmup.
+
+```bash
+for unit in chonkcpp@nano-gpu{0,1,2,3}.service; do
+    systemctl is-active --quiet "$unit" || continue
+    cg=$(systemctl show -p ControlGroup --value "$unit")
+    while read -r pid; do
+        awk '/^[0-9a-f]+-[0-9a-f]+ / {gguf = /[.]gguf$/}
+             gguf && /^Pss:/ {sum += $2} END {print sum+0}' "/proc/$pid/smaps"
+    done < "/sys/fs/cgroup$cg/cgroup.procs"
+done | awk '{sum += $1} END {printf "Total GGUF PSS %.2f GiB\n", sum/1048576}'
+```
+
+This assumes cgroup v2 and access to each process map.
+Measure cold start, decode speed and memory under concurrent requests.
+For NFS, use one coherent mount. Never overwrite or truncate a live GGUF.
+
+### Placement and memory policy
+
+- Set `ct_runtime_chonkcpp_shared_experts` globally or `shared_experts` per
+  worker. The default is `"off"`. Use `auto` to attempt CUDA registration
+  with a shared pageable fallback, `pinned` to require registration or
+  `pageable` to skip it. Model hash verification is required for sharing.
+- The RAM estimate counts the target GGUF set once per shared `model_ref`
+  plus `ct_runtime_chonkcpp_shared_worker_ram_gib` (default 3) per shared
+  worker. Drafts and auxiliary tables are charged per process. Private
+  workers still pay the original full cost. Four shared Nano replicas
+  estimate about 61.7 GiB. Allow additional headroom for the OS, startup
+  peaks and driver memory. This estimate cannot guarantee a fit in 64 GiB.
+- Set `vram_budget_mib` on **each** worker sharing a CUDA ordinal, or
+  `ct_runtime_chonkcpp_vram_budget_mib` for a common value. Keep
+  `cache_mib: 0` and a consistent `vram_tier`. The role checks the sum
+  against the tier and detected capacity. The fork uses the budget to size
+  the MoE cache. CUDA can exceed it. Leave headroom for transient allocations.
+  Use separate model references and aliases for different weights. For
+  example, with two suitable pre-declared MoE models on a 24 GiB device:
+
+```yaml
+ct_runtime_chonkcpp_instances:
+  - {name: a0, model_ref: a, gpu_index: 0, port: 8331, context: 8192, vram_budget_mib: 11000}
+  - {name: e0, model_ref: e, gpu_index: 0, port: 8332, context: 8192, vram_budget_mib: 11000}
+```
+
+To roll back, remove the trial vars and archive settings and reapply a
+known-good upstream configuration with enough private RAM and one worker
+per GPU. The upstream and fork installation directories are separate.
 
 ## Verify
 

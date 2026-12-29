@@ -28,22 +28,26 @@ def artifact(name, data):
     return dict(name=name, size=len(data), sha256=hashlib.sha256(data).hexdigest())
 
 
-def bundle():
+def bundle(revision=None):
     files = {
         "bin/llama-server": b"""#!/bin/sh
 [ "$CUDA_DEVICE_ORDER" = PCI_BUS_ID ] || exit 2
 [ "$1" = --list-devices ] && { [ "$CUDA_VISIBLE_DEVICES" = 2 ] || [ "$CUDA_VISIBLE_DEVICES" = 3 ]; } || exit 2
-echo '  CUDA0: fixture'
+echo '  CUDA0: fixture (24000 MiB, 23900 MiB free)'
 """,
         "chonk_launch.py": b"""import sys
 assert '--dry-run' in sys.argv and '--json' in sys.argv
 assert sys.argv[sys.argv.index('--ctx') + 1] == '524288'
 """,
     }
+    prefix = BUNDLE
+    if revision is not None:
+        prefix = "chonk-" + revision + "-linux-x64-cuda"
+        files["REVISION"] = (revision + "\n").encode()
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w:gz") as archive:
         for name, data in files.items():
-            info = tarfile.TarInfo(f"{BUNDLE}/{name}")
+            info = tarfile.TarInfo(f"{prefix}/{name}")
             info.size = len(data)
             info.mode = 0o755
             archive.addfile(info, io.BytesIO(data))
@@ -95,6 +99,9 @@ class ChonkTests(unittest.TestCase):
                     self.reply({"status": "ok"})
                 elif not self.authorized():
                     self.send_error(401)
+                elif self.path == "/chonk_stats":
+                    self.reply(dict(shared_experts=dict(mode="pageable", workers=2, expert_bytes=10,
+                                                        registered_bytes=0, groups=2, groups_in_graph=0)))
                 elif self.path == "/props":
                     self.reply(dict(total_slots=1, model_path=str(fixture.model / fixture.filename),
                                     default_generation_settings=dict(n_ctx=fixture.context)))
@@ -310,6 +317,91 @@ class ChonkTests(unittest.TestCase):
         self.assertIn("stopped pve-inference-lb-chonkcpp.service", self.play())
         self.assertFalse(service.exists())
         self.assertFalse(config.exists())
+
+    def fork_archive(self):
+        revision = yaml.safe_load((ROLE / "vars/main.yml").read_text())["ct_runtime_chonkcpp_fork_revision"]
+        data = bundle(revision)
+        archive = self.root / "fork.tar.gz"
+        archive.write_bytes(data)
+        self.values.update(ct_runtime_chonkcpp_fork_archive=str(archive),
+                           ct_runtime_chonkcpp_fork_sha256=hashlib.sha256(data).hexdigest(),
+                           ct_runtime_chonkcpp_shared_experts="auto")
+        return revision
+
+    def test_fork_two_workers_one_device(self):
+        rev = self.fork_archive()
+        self.values.update(
+            ct_runtime_chonkcpp_instances=[
+                dict(name="a", model_ref="nemochonk-nano", vram_budget_mib=11500),
+                dict(name="b", model_ref="nemochonk-nano", port=self.second_endpoint(), vram_budget_mib=10500),
+            ],
+            ct_runtime_chonkcpp_models={"nemochonk-nano": {"model": self.values["ct_runtime_chonkcpp_model"]}},
+        )
+        self.play()
+        self.assertNotIn("/release.tar.gz", self.calls)
+        self.assertEqual(self.calls.count("/chonk_stats"), 2)
+        self.assertEqual(self.calls.count("/model.gguf"), 1)
+        for name, budget in (("a", 11500), ("b", 10500)):
+            unit = (self.root / ("chonkcpp@" + name + ".service")).read_text()
+            self.assertIn("chonk-" + rev + "-linux-x64-cuda", unit)
+            self.assertIn("--gpu-index 2", unit)
+            self.assertIn("--force-cmoe --shared-experts auto --vram-budget-mib " + str(budget), unit)
+        self.assertNotIn("restarted chonkcpp@", self.play())
+
+    def test_fork_safety(self):
+        self.values["ct_runtime_chonkcpp_shared_experts"] = "auto"
+        self.assertIn("require the fork archive", self.play(False))
+        self.fork_archive()
+        self.values["ct_runtime_chonkcpp_vram_budget_mib"] = 24500
+        self.assertIn("Cannot fit declared worker budgets", self.play(False))
+        self.values["ct_runtime_chonkcpp_fork_sha256"] = "a" * 64
+        self.assertIn("failed SHA-256 verification", self.play(False))
+        self.assertFalse(self.calls)
+        self.assertFalse(self.unit.exists())
+
+    def test_mixed_fork_topology(self):
+        from ansible.errors import AnsibleFilterError
+
+        planner = runpy.run_path(str(ROOT / "plugins/filter/chonkcpp.py"))["chonkcpp_plan"]
+        mount = "/mnt/models"
+        defaults = dict(fork=True, shared_experts="auto", gpu_index=0, port=8300,
+                        bind_host="127.0.0.1", model_family="nemochonk", context=8192, parallel=1,
+                        ubatch=512, cache_mib=0, vram_tier="24GB",
+                        source=dict(model_dir=mount, mirror_url=""))
+        placement = dict(a=[0, 1], b=[2, 3], c=[4], d=[5], e=[0, 2], f=[1, 3])
+        models = {ref: dict(model=artifact(ref + ".gguf", ref.encode())) for ref in placement}
+        instances = []
+        for ref, devices in placement.items():
+            for gpu in devices:
+                instances.append(dict(name=f"{ref}-{gpu}", gpu_index=gpu, model_ref=ref,
+                                      port=8331 + len(instances), vram_budget_mib=11000))
+        instances.append(dict(name="spare", enabled=False))
+
+        def plan(verify=True):
+            return planner(instances, models, defaults, mount, False, verify)
+
+        result = plan()
+        self.assertEqual(len(result["sources"]), 6)
+        self.assertEqual([w["shared_ordinal"] for w in result["workers"]], [1, 2, 1, 2, 1, 1, 1, 2, 1, 2])
+        for worker in result["workers"]:
+            self.assertEqual(worker["device_budget_mib"], 11000 if worker["gpu_index"] in (4, 5) else 22000)
+        with self.assertRaisesRegex(AnsibleFilterError, "model hash"):
+            plan(False)
+        for overrides, error in [({"vram_budget_mib": 14000}, "exceed declared"),
+                                 ({"vram_budget_mib": 0}, "positive vram_budget"),
+                                 ({"vram_tier": "12GB"}, "conflicting VRAM"),
+                                 ({"cache_mib": 256}, "cache_mib=0")]:
+            with self.subTest(overrides=overrides), patch.dict(instances[0], overrides):
+                with self.assertRaisesRegex(AnsibleFilterError, error):
+                    plan()
+
+    def test_shared_ram_keeps_drafts_and_unshared_workers_private(self):
+        a, b, part, draft = [dict(name=name, size=1) for name in ("a", "b", "part", "draft")]
+        sources = {"one": dict(files=[a, part, draft], draft=draft), "two": dict(files=[b])}
+        files, overhead = PROBE["ram_plan"](sources, ["one", "two", "one", "one", "two"],
+                                            ["pinned", "auto", "off", "auto", "pageable"], 3)
+        self.assertEqual(files, [a, part, draft, b, a, part, draft, draft])
+        self.assertEqual(overhead, 13)
 
     def test_conflicting_workers_are_rejected_before_download(self):
         workers = [dict(name="a", model_ref="nano"), dict(name="b", model_ref="nano", port=8132)]

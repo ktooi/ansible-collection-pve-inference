@@ -21,7 +21,18 @@
           No CUDA0 after selecting GPU {{ chonk_worker.gpu_index }}.
           Check CT device permissions, cgroups, driver libraries and the CUDA index.
 
-    - name: Validate the actual service arguments with the upstream launcher
+    - name: Check the sum of worker budgets against physical device memory
+      vars:
+        chonk_capacity: >-
+          {{ ct_runtime_chonkcpp_devices.stdout | regex_findall('(?m)^ +CUDA0: .*[(]([0-9]+) MiB,') }}
+      ansible.builtin.assert:
+        that:
+          - chonk_capacity | length == 1
+          - chonk_worker.device_budget_mib <= chonk_capacity[0] | int
+        fail_msg: Cannot fit declared worker budgets on GPU {{ chonk_worker.gpu_index }}. Check --list-devices and VRAM budgets.
+      when: chonk_worker.device_budget_mib > 0
+
+    - name: Validate the actual service arguments with the bundled launcher
       ansible.builtin.command:
         argv: "{{ ct_runtime_chonkcpp_argv + ['--dry-run', '--json'] }}"
       changed_when: false

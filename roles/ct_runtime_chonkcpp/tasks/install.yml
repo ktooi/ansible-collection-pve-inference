@@ -7,7 +7,30 @@
     state: directory
     mode: '0755'
 
+- name: Stage the controller-built fork only on explicit opt-in
+  when: ct_runtime_chonkcpp_fork_archive | length > 0
+  block:
+    - name: Copy the selected CUDA archive from the controller
+      ansible.builtin.copy:
+        src: "{{ ct_runtime_chonkcpp_fork_archive }}"
+        dest: "{{ ct_runtime_chonkcpp_release }}.tar.gz"
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Hash the staged fork before extraction
+      ansible.builtin.stat:
+        path: "{{ ct_runtime_chonkcpp_release }}.tar.gz"
+        checksum_algorithm: sha256
+      register: ct_runtime_chonkcpp_fork_file
+
+    - name: Require the trusted fork archive digest
+      ansible.builtin.assert:
+        that: ct_runtime_chonkcpp_fork_file.stat.checksum == ct_runtime_chonkcpp_fork_sha256
+        fail_msg: The controller-built chonk.cpp archive failed SHA-256 verification.
+
 - name: Fetch and verify the Linux x64 CUDA release
+  when: not ct_runtime_chonkcpp_fork_archive
   ansible.builtin.get_url:
     url: "{{ ct_runtime_chonkcpp_archive_url }}"
     dest: "{{ ct_runtime_chonkcpp_release }}.tar.gz"
@@ -26,3 +49,16 @@
     remote_src: true
     extra_opts: [--no-same-owner, --same-permissions]
   register: ct_runtime_chonkcpp_bundle_install
+
+- name: Verify fork provenance before executing any bundled program
+  when: ct_runtime_chonkcpp_fork_archive | length > 0
+  block:
+    - name: Read the builder's revision marker
+      ansible.builtin.slurp:
+        src: "{{ ct_runtime_chonkcpp_release }}/REVISION"
+      register: ct_runtime_chonkcpp_revision_marker
+
+    - name: Require the expected fork commit
+      ansible.builtin.assert:
+        that: (ct_runtime_chonkcpp_revision_marker.content | b64decode | trim) == ct_runtime_chonkcpp_fork_revision
+        fail_msg: Rebuild the fork from the revision pinned in this role.

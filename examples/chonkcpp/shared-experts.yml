@@ -1,0 +1,49 @@
+---
+# Also pass -e @/absolute/path/to/fork.json from build-fork.sh.
+# Keep your existing mount settings and pre-stage the default Q8_0-MXFP4 GGUF.
+# Default to GPUs 0 and 1. Use -e chonkcpp_replica_count=1 for a baseline or 4 for all four.
+ct_runtime_chonkcpp_shared_experts: auto
+ct_runtime_chonkcpp_shared_worker_ram_gib: 3
+ct_runtime_chonkcpp_download_models: false
+ct_runtime_chonkcpp_verify_model_hash: true
+ct_runtime_chonkcpp_context: 524288
+ct_runtime_chonkcpp_parallel: 1
+ct_runtime_chonkcpp_ubatch: 512
+ct_runtime_chonkcpp_vram_tier: 24GB
+ct_runtime_chonkcpp_cache_mib: 0
+ct_runtime_chonkcpp_bind_host: 127.0.0.1
+ct_runtime_chonkcpp_test_generation: true
+ct_runtime_chonkcpp_models:
+  nemochonk-nano:
+    model: "{{ ct_runtime_chonkcpp_model }}"
+ct_runtime_chonkcpp_instances:
+  - {name: nano-gpu0, model_ref: nemochonk-nano, gpu_index: 0, port: 8331}
+  - name: nano-gpu1
+    model_ref: nemochonk-nano
+    gpu_index: 1
+    port: 8332
+    enabled: "{{ chonkcpp_replica_count | default(2) | int in [2, 4] }}"
+  - name: nano-gpu2
+    model_ref: nemochonk-nano
+    gpu_index: 2
+    port: 8333
+    enabled: "{{ chonkcpp_replica_count | default(2) | int == 4 }}"
+  - name: nano-gpu3
+    model_ref: nemochonk-nano
+    gpu_index: 3
+    port: 8334
+    enabled: "{{ chonkcpp_replica_count | default(2) | int == 4 }}"
+ct_runtime_supervision:
+  gpu_check_enabled: true
+  watchdog_enabled: true
+ct_runtime_chonkcpp_load_balancer:
+  enabled: true
+  bind_host: 127.0.0.1
+  port: 8320
+  strategy: consistent_hash
+  affinity_header: X-OpenCode-Session-Id
+  fallback_strategy: least_connections
+  health_check:
+    path: /health
+    interval: 10
+    failures: 3

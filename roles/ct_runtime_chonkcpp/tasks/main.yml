@@ -84,6 +84,8 @@
           - "{{ ct_runtime_chonkcpp_download_models | to_json }}"
           - "{{ ct_runtime_chonkcpp_verify_model_hash | to_json }}"
           - "{{ ct_runtime_chonkcpp_nfs_read_only | to_json }}"
+          - "{{ ct_runtime_chonkcpp_plan.workers | map(attribute='shared_experts') | list | to_json }}"
+          - "{{ ct_runtime_chonkcpp_shared_worker_ram_gib }}"
         stdin: "{{ lookup('ansible.builtin.file', 'preflight.py') }}"
       become: true
       become_user: "{{ ct_runtime_chonkcpp_user if ct_runtime_chonkcpp_nfs_src else 'root' }}"

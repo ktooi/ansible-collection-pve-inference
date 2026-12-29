@@ -653,5 +653,9 @@ Q8_0-MXFP4 を使用します。Mistral 公式の safetensors は直接読み込
 [オプションのルーター](roles/ct_runtime_load_balancer/README.md) を有効にすると、モデル ID で振り分けた後、
 同じセッションの要求を原則として同じレプリカに送ります。
 
+[フォークの検証手順](roles/ct_runtime_chonkcpp/README.md#shared-host-experts-experimental-fork) と
+[2 枚から 4 枚に増やせる設定例](examples/chonkcpp/shared-experts.yml) では、同じ GGUF の CPU 側のエキスパート重みを共有できます。
+同じ GPU に複数のワーカーを配置する場合は、各ワーカーに VRAM 予算を指定します。
+
 [NFS の設定手順](examples/chonkcpp/README.md) に沿って、PVE からの bind mount と
 CT 内での直接マウントを選択できます。GGUF の取得と SHA-256 検査は個別に切り替えられます。

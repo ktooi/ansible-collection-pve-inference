@@ -8,7 +8,8 @@ from ansible.errors import AnsibleFilterError
 
 
 FAMILIES = ("nemochonk", "qwen4-moe", "deepseek-moe", "glm-loop", "mixtral", "generic")
-OPTIONS = {"gpu_index", "port", "bind_host", "context", "parallel", "ubatch", "cache_mib", "vram_tier"}
+OPTIONS = {"gpu_index", "port", "bind_host", "context", "parallel", "ubatch", "cache_mib", "vram_tier",
+           "shared_experts", "vram_budget_mib"}
 MODEL_KEYS = {"model", "model_dir", "model_family", "mirror_url", "draft", "shards", "host_table"}
 
 
@@ -66,7 +67,9 @@ def chonkcpp_plan(instances, models, defaults, mount, download, verify):
         require(match(ref, r"[A-Za-z0-9][A-Za-z0-9_.-]*") and isinstance(model, Mapping)
                 and not set(model) - MODEL_KEYS, "Invalid model reference or model fields.")
 
+    defaults = dict({"shared_experts": "off", "vram_budget_mib": 0}, **defaults)
     workers, sources, aliases, names, paths = [], {}, {}, set(), set()
+    per_gpu, sharing = {}, {}
     for spec in instances:
         require(isinstance(spec, Mapping) and not set(spec) - OPTIONS - {
             "name", "enabled", "model_ref", "model_family", "served_model_name"}, "Invalid instance fields.")
@@ -96,8 +99,17 @@ def chonkcpp_plan(instances, models, defaults, mount, download, verify):
                 and number(opts["parallel"], 1, 32) and number(opts["context"], 512 * opts["parallel"], 1048576)
                 and number(opts["ubatch"], 1, opts["context"]) and number(opts["cache_mib"], 0),
                 f"{name}: invalid GPU, port, VRAM tier, context, slots or cache settings.")
-        for key in ("gpu_index", "port"):
-            require(all(w[key] != opts[key] for w in workers), f"{name}: duplicate {key}.")
+        require(all(w["port"] != opts["port"] for w in workers), f"{name}: duplicate port.")
+        mode, budget = opts["shared_experts"], opts["vram_budget_mib"]
+        require(mode in ("off", "auto", "pinned", "pageable") and number(budget, 0, 2147483647),
+                f"{name}: invalid shared_experts or vram_budget_mib.")
+        if mode != "off" or budget:
+            require(defaults.get("fork") is True, f"{name}: shared experts and VRAM budgets require the fork archive.")
+        if mode != "off":
+            require(verify, f"{name}: shared experts require model hash verification.")
+            sharing[ref] = sharing.get(ref, 0) + 1
+        require(not (budget and opts["cache_mib"]), f"{name}: a VRAM budget requires cache_mib=0.")
+        per_gpu.setdefault(opts["gpu_index"], []).append(opts)
         signature = (ref, family, opts["context"] // opts["parallel"])
         require(aliases.setdefault(alias, signature) == signature,
                 f"{name}: replicas must share model_ref, model_family and context per slot.")
@@ -119,9 +131,20 @@ def chonkcpp_plan(instances, models, defaults, mount, download, verify):
         source = sources[ref]
         require(source["family"] == family, f"{name}: model_family differs for the same model_ref.")
         workers.append(dict(opts, name=name, source=source, alias=alias,
+                            shared_ordinal=sharing[ref] if mode != "off" else 0,
                             service=defaults["service_name"] if legacy else f"chonkcpp@{name}.service",
                             manifest="model-storage.json" if legacy else f"model-storage-{name}.json",
                             host="127.0.0.1" if host == "0.0.0.0" else host))
+
+    for gpu, peers in per_gpu.items():
+        if len(peers) > 1:
+            require(all(w["vram_budget_mib"] for w in peers),
+                    f"duplicate gpu_index {gpu}: every worker on this device needs a positive vram_budget_mib.")
+            require(len({w["vram_tier"] for w in peers}) == 1, f"GPU {gpu}: conflicting VRAM tiers.")
+        total = sum(w["vram_budget_mib"] for w in peers)
+        require(total <= int(peers[0]["vram_tier"][:-2]) * 1024, f"GPU {gpu}: budgets exceed declared VRAM tier.")
+    for worker in workers:
+        worker["device_budget_mib"] = sum(w["vram_budget_mib"] for w in per_gpu[worker["gpu_index"]])
 
     backends = [dict(name=w["name"], model=w["alias"], host=w["host"], port=w["port"]) for w in workers]
     return dict(workers=workers, sources=list(sources.values()), backends=backends)

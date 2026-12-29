@@ -2,9 +2,16 @@
 ct_runtime_chonkcpp_packages: [acl, sudo, python3, ca-certificates, tar, gzip, util-linux, libgomp1, libstdc++6]
 ct_runtime_chonkcpp_bundle: chonk-v2.4.2-linux-x64-cuda
 ct_runtime_chonkcpp_archive_sha256: 3ed3ad8222a93c0b13077067c04896c582f273082c4a28708184c351de9472a1
-ct_runtime_chonkcpp_release: "{{ ct_runtime_chonkcpp_install_dir }}/{{ ct_runtime_chonkcpp_bundle }}"
+ct_runtime_chonkcpp_fork_revision: f0b8278ea95ccd1dd994110f8c449f9b8ff2bb64
+ct_runtime_chonkcpp_fork_bundle: "chonk-{{ ct_runtime_chonkcpp_fork_revision }}-linux-x64-cuda"
+ct_runtime_chonkcpp_release: >-
+  {{ ct_runtime_chonkcpp_install_dir ~ '/' ~
+     (ct_runtime_chonkcpp_fork_bundle if ct_runtime_chonkcpp_fork_archive else ct_runtime_chonkcpp_bundle) }}
 ct_runtime_chonkcpp_library_path: "{{ ct_runtime_chonkcpp_release }}/bin:{{ ct_runtime_chonkcpp_driver_library_path }}"
 ct_runtime_chonkcpp_base:
+  fork: "{{ ct_runtime_chonkcpp_fork_archive | length > 0 }}"
+  shared_experts: "{{ ct_runtime_chonkcpp_shared_experts }}"
+  vram_budget_mib: "{{ ct_runtime_chonkcpp_vram_budget_mib }}"
   service_name: "{{ ct_runtime_chonkcpp_service_name }}"
   served_model_name: "{{ ct_runtime_chonkcpp_served_model_name }}"
   model_family: "{{ ct_runtime_chonkcpp_model_family }}"
@@ -30,6 +37,9 @@ ct_runtime_chonkcpp_argv: >-
       '--ctx', chonk_worker.context | string, '--n-parallel', chonk_worker.parallel | string,
       '--ubatch', chonk_worker.ubatch | string, '--cache-mib', chonk_worker.cache_mib | string,
       '--host', chonk_worker.bind_host, '--port', chonk_worker.port | string, '--jinja']
+      + (['--force-cmoe'] if chonk_worker.shared_experts != 'off' or chonk_worker.vram_budget_mib else [])
+      + (['--shared-experts', chonk_worker.shared_experts] if chonk_worker.shared_experts != 'off' else [])
+      + (['--vram-budget-mib', chonk_worker.vram_budget_mib | string] if chonk_worker.vram_budget_mib else [])
       + (['--draft', chonk_worker.source.directory ~ '/' ~ chonk_worker.source.draft.name] if chonk_worker.source.draft else []) }}
 ct_runtime_chonkcpp_supervision:
   profile: chonkcpp

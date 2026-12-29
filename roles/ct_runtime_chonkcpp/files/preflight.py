@@ -18,9 +18,25 @@ def check_cpu():
         sys.exit("The chonk.cpp Linux x64 release needs AVX2, FMA, F16C and BMI2 on every CPU.")
 
 
-def check_limits(files, memory_max, workers=1, meminfo=Path("/proc/meminfo")):
-    # The CPU MoE launcher budgets the selected files plus 1 GiB per process.
-    required = sum(item["size"] for item in files) + GIB * workers
+def ram_plan(sources, refs, modes, shared_worker_gib):
+    """Count each shared target once, and each draft or auxiliary table per worker."""
+    files, seen, overhead = [], set(), 0
+    for ref, mode in zip(refs, modes, strict=True):
+        source = sources[ref]
+        if mode == "off":
+            files.extend(source["files"])
+            overhead += 1
+            continue
+        overhead += shared_worker_gib
+        for item in source["files"]:
+            if ref not in seen or item in (source.get("draft"), source.get("host_table")):
+                files.append(item)
+        seen.add(ref)
+    return files, overhead
+
+
+def check_limits(files, memory_max, workers=1, meminfo=Path("/proc/meminfo"), overhead_gib=None):
+    required = sum(item["size"] for item in files) + GIB * (workers if overhead_gib is None else overhead_gib)
     limits = {}
     if memory_max.is_file():
         limit = memory_max.read_text().strip()
@@ -167,9 +183,8 @@ def main():
     mount = Path(sys.argv[2])
     sources = {s["ref"]: s for s in json.loads(sys.argv[3])}
     refs = json.loads(sys.argv[4])
-    # Budget RAM for independent processes, disk for unique files.
-    files = [item for ref in refs for item in sources[ref]["files"]]
-    check_limits(files, Path("/sys/fs/cgroup/memory.max"), len(refs))
+    files, overhead = ram_plan(sources, refs, json.loads(sys.argv[10]), int(sys.argv[11]))
+    check_limits(files, Path("/sys/fs/cgroup/memory.max"), len(refs), overhead_gib=overhead)
     pending = {}
     reserved = 0
     for ref, source in sources.items():
