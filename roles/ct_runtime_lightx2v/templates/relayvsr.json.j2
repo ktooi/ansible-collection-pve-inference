@@ -1,0 +1,20 @@
+{
+  "native_scale": {{ ct_runtime_lightx2v_model.scale }},
+  "attention_backend": "{{ ct_runtime_lightx2v_attention_backend }}",
+  "cross_attention_backend": "torch_sdpa",
+  "cpu_offload": {{ ct_runtime_lightx2v_cpu_offload | to_json }},
+{% if ct_runtime_lightx2v_cpu_offload %}
+  "offload_granularity": "block",
+{% endif %}
+{% if ct_runtime_lightx2v_gpu_indices | length == 2 %}
+  "parallel": {"seq_p_size": 2, "seq_p_attn_type": "ulysses"},
+{% endif %}
+  "clip_len": {{ ct_runtime_lightx2v_clip_len }},
+  "video_codec": "{{ ct_runtime_lightx2v_video_codec }}",
+  "video_crf": {{ ct_runtime_lightx2v_video_crf }},
+  "ffmpeg_preset": "ultrafast",
+  "encoder_threads": {{ ct_runtime_lightx2v_encoder_threads }},
+  "queue_size": {{ ct_runtime_lightx2v_encoder_queue_size }},
+  "use_compile": {{ ct_runtime_lightx2v_compile | to_json }},
+  "warmup": {{ ct_runtime_lightx2v_warmup | to_json }}
+}

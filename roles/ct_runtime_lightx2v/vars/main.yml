@@ -1,0 +1,55 @@
+---
+ct_runtime_lightx2v_packages:
+  - acl
+  - sudo
+  - git
+  - ca-certificates
+  - python3
+  - python3-dev
+  - python3-packaging
+  - python3-venv
+  - build-essential
+  - libgomp1
+  - ffmpeg
+  - util-linux
+ct_runtime_lightx2v_revision: 43c6a11bb65b7357f06e9603fa92249bc16b484e
+ct_runtime_lightx2v_venv: "{{ ct_runtime_lightx2v_install_dir }}/venv"
+ct_runtime_lightx2v_catalog:
+  relayvsr_x2:
+    scale: 2
+    repo: lightx2v/RelayVSR_X2
+    revision: bdaba6f33b6ec0b7f8a7d0c32c871e2539d1193b
+    files:
+      - name: flash_x2.safetensors
+        size: 127759464
+        sha256: b5bb0339acb5b52545911ea29a51b4c5b805776a779222b5a14591571f42e21c
+      - name: wan_x2.safetensors
+        size: 10127172392
+        sha256: 12c0469ee5cdeb7adc180eb8704d074fa078f73332ee08827fc1ed932132cb4d
+  relayvsr_x4:
+    scale: 4
+    repo: kopper/RelayVSR
+    revision: 751954dc8adf34aa1d636a39fc548b9089703c85
+    files:
+      - name: flash.safetensors
+        size: 127759784
+        sha256: 7b8b8c99275fd5c4501b0589cc7b4c4506456a5df83160ef4e207e147b30f714
+      - name: wan.safetensors
+        size: 10066399024
+        sha256: 638acb6a27c17ba87b2e66a1770f17e61a99ad87cfff6fa3d3e05c2d57f2eb98
+ct_runtime_lightx2v_model: "{{ ct_runtime_lightx2v_catalog[ct_runtime_lightx2v_model_cls] }}"
+ct_runtime_lightx2v_url: >-
+  {{ (ct_runtime_lightx2v_mirror_url.rstrip('/') ~ '/' ~ ct_runtime_lightx2v_model.repo)
+     if ct_runtime_lightx2v_model_source == 'mirror'
+     else 'https://huggingface.co/' ~ ct_runtime_lightx2v_model.repo ~ '/resolve/' ~ ct_runtime_lightx2v_model.revision }}
+ct_runtime_lightx2v_api: >-
+  http://{{ '127.0.0.1' if ct_runtime_lightx2v_bind_host == '0.0.0.0' else ct_runtime_lightx2v_bind_host }}:{{ ct_runtime_lightx2v_port }}/v1
+ct_runtime_lightx2v_environment:
+  CUDA_VISIBLE_DEVICES: "{{ ct_runtime_lightx2v_gpu_indices | join(',') }}"
+  LD_LIBRARY_PATH: "{{ ct_runtime_lightx2v_driver_library_path }}"
+  PLATFORM: cuda
+  DTYPE: BF16
+  HF_HUB_OFFLINE: '1'
+  TOKENIZERS_PARALLELISM: 'false'
+  PYTORCH_ALLOC_CONF: expandable_segments:True
+  LIGHTX2V_CACHE_DIR: "{{ ct_runtime_lightx2v_home }}/server"

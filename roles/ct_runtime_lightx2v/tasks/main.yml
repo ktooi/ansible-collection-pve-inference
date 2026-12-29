@@ -1,0 +1,66 @@
+---
+- name: Validate LightX2V settings before changing the CT
+  ansible.builtin.import_tasks: settings.yml
+
+- name: Explain LightX2V check mode
+  ansible.builtin.debug:
+    msg: Check mode validates declarations only. Storage, CUDA, model files and HTTP readiness require a deployment.
+  when: ansible_check_mode
+
+- name: Deploy the LightX2V RelayVSR server
+  when: not ansible_check_mode
+  block:
+    - name: Check the selected model directory, SHA-256 digests and download space
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - "-"
+          - "{{ ct_runtime_lightx2v_model_mount }}"
+          - "{{ ct_runtime_lightx2v_model_dir }}"
+          - "{{ ct_runtime_lightx2v_model.files | to_json }}"
+          - "{{ ct_runtime_lightx2v_model_source }}"
+          - "{{ ct_runtime_lightx2v_reserve_gib }}"
+        stdin: "{{ lookup('ansible.builtin.file', 'storage.py') }}"
+      register: ct_runtime_lightx2v_storage
+      changed_when: false
+
+    - name: Prepare the dedicated service account and guest packages
+      vars:
+        ct_runtime_common_user: "{{ ct_runtime_lightx2v_user }}"
+        ct_runtime_common_group: "{{ ct_runtime_lightx2v_group }}"
+        ct_runtime_common_home: "{{ ct_runtime_lightx2v_home }}"
+        ct_runtime_common_directories: ["{{ ct_runtime_lightx2v_home }}"]
+        ct_runtime_common_create_venv: false
+        ct_runtime_common_packages: "{{ ct_runtime_lightx2v_packages }}"
+      block:
+        - name: Reject common extra vars overriding the isolated LightX2V account or packages
+          ansible.builtin.assert:
+            that:
+              - ct_runtime_common_user == ct_runtime_lightx2v_user
+              - ct_runtime_common_group == ct_runtime_lightx2v_group
+              - ct_runtime_common_home == ct_runtime_lightx2v_home
+              - ct_runtime_common_directories == [ct_runtime_lightx2v_home]
+              - ct_runtime_common_create_venv is false
+              - ct_runtime_common_packages == ct_runtime_lightx2v_packages
+
+        - name: Prepare the CT using the runtime foundation
+          ansible.builtin.include_role:
+            name: ktooi.pve_inference.ct_runtime_common
+
+    - name: Grant requested GPU groups
+      ansible.builtin.user:
+        name: "{{ ct_runtime_lightx2v_user }}"
+        groups: "{{ ct_runtime_lightx2v_supplementary_groups }}"
+        append: true
+      when: ct_runtime_lightx2v_supplementary_groups | length > 0
+      notify: Restart LightX2V
+
+    - name: Install the pinned runtime and inspect CUDA devices
+      ansible.builtin.import_tasks: install.yml
+
+    - name: Stage and validate the RelayVSR checkpoints
+      ansible.builtin.import_tasks: models.yml
+
+    - name: Manage the resident API and check readiness
+      ansible.builtin.import_tasks: service.yml

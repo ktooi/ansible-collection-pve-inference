@@ -1,0 +1,13 @@
+---
+# The role appends lightx2v/RelayVSR_X2 below this mirror root.
+ct_runtime_lightx2v_model_cls: relayvsr_x2
+ct_runtime_lightx2v_model_source: mirror
+ct_runtime_lightx2v_mirror_url: http://mirror.example.invalid/huggingface.co
+ct_runtime_lightx2v_model_mount: /mnt/models
+ct_runtime_lightx2v_gpu_indices: [0]
+ct_runtime_lightx2v_cpu_offload: true
+ct_runtime_lightx2v_compile: false
+ct_runtime_lightx2v_warmup: false
+ct_runtime_lightx2v_bind_host: 127.0.0.1
+ct_runtime_lightx2v_port: 8350
+ct_runtime_lightx2v_metric_port: 8351

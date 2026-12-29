@@ -1,0 +1,39 @@
+# RelayVSR {{ ct_runtime_lightx2v_model.repo }} @ {{ ct_runtime_lightx2v_model.revision }}
+[Unit]
+Description=LightX2V RelayVSR video super-resolution
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor={{ ct_runtime_lightx2v_model_dir }}
+{% if ct_runtime_lightx2v_model_source != 'local' %}
+ConditionPathIsMountPoint={{ ct_runtime_lightx2v_model_mount }}
+{% endif %}
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User={{ ct_runtime_lightx2v_user }}
+Group={{ ct_runtime_lightx2v_group }}
+WorkingDirectory={{ ct_runtime_lightx2v_home }}
+{% for name, value in ct_runtime_lightx2v_environment.items() %}
+Environment="{{ name }}={{ value }}"
+{% endfor %}
+{% set python = ct_runtime_lightx2v_venv ~ '/bin/python' %}
+ExecStart={{ python }} -I -B \
+{% if ct_runtime_lightx2v_gpu_indices | length == 2 %}
+  -m torch.distributed.run --standalone --nproc-per-node=2 --no-python {{ python }} -I -B \
+{% endif %}
+  {{ ct_runtime_lightx2v_install_dir }}/serve.py \
+  --model_cls {{ ct_runtime_lightx2v_model_cls }} --task sr \
+  --model_path {{ ct_runtime_lightx2v_model_dir }} \
+  --config_json {{ ct_runtime_lightx2v_install_dir }}/relayvsr.json \
+  --host {{ ct_runtime_lightx2v_bind_host }} --port {{ ct_runtime_lightx2v_port }} \
+  --metric_port {{ ct_runtime_lightx2v_metric_port }} --max_queue_size {{ ct_runtime_lightx2v_max_queue_size }}
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=120
+NoNewPrivileges=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
