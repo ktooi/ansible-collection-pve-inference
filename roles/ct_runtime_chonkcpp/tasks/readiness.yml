@@ -44,15 +44,18 @@
           register: ct_runtime_chonkcpp_stats
           no_log: "{{ ct_runtime_chonkcpp_api_key | length > 0 }}"
 
-        - name: Require file-backed experts and the requested registration policy
+        - name: Require shared experts and the requested registration policy
           vars:
             chonk_shared: "{{ ct_runtime_chonkcpp_stats.json.shared_experts }}"
           ansible.builtin.assert:
             that:
               - chonk_shared.expert_bytes > 0
-              - chonk_shared.mode in ['pageable', 'pinned']
-              - chonk_worker.shared_experts in ['auto', chonk_shared.mode]
-              - chonk_shared.mode != 'pinned' or chonk_shared.registered_bytes >= chonk_shared.expert_bytes
+              - chonk_shared.mode in ['pageable', 'pinned', 'memfd']
+              - chonk_worker.shared_experts == chonk_shared.mode or
+                (chonk_worker.shared_experts == 'auto' and chonk_shared.mode in ['pinned', 'pageable'])
+              - chonk_shared.mode == 'pageable' or chonk_shared.registered_bytes >= chonk_shared.expert_bytes
+              - chonk_shared.mode != 'memfd' or
+                (chonk_shared.groups > 0 and chonk_shared.groups_in_graph == chonk_shared.groups)
               - chonk_shared.workers == -1 or chonk_shared.workers >= chonk_worker.shared_ordinal
             success_msg: >-
               {{ chonk_worker.name }} mapped {{ chonk_shared.expert_bytes }} bytes ({{ chonk_shared.mode }}).

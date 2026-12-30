@@ -17,9 +17,14 @@ Keep compilation, source retrieval and the CUDA toolkit outside the guest.
 
 Use one verified immutable set of GGUF files per model reference. The fork
 maps the same host expert pages in multiple processes. Count the target and
-its shards once per shared reference and budget private memory for each
+its shards once per shared reference and backing type. Budget private memory for each
 worker, draft and auxiliary table. Start workers sequentially and inspect
 each worker's mapping and registration result before advancing.
+
+Allow explicit memfd sharing for trusted replicas under one UID. Copy the
+expert ranges once and require CUDA registration and in-graph MoE fills.
+GGUF mappings remain read-only. The size-sealed copy permits writes, so
+auto mode never selects this trust model.
 
 Allow GPU reuse with the fork only when every co-located worker declares a
 positive automatic-fit budget, with compatible tiers and a total within both

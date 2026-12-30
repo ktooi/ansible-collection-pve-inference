@@ -2,6 +2,7 @@
 # Also pass -e @/absolute/path/to/fork.json from build-fork.sh.
 # Keep your existing mount settings and pre-stage the default Q8_0-MXFP4 GGUF.
 # Default to GPUs 0 and 1. Use -e chonkcpp_replica_count=1 for a baseline or 4 for all four.
+# Trusted Linux CUDA replicas can opt into -e ct_runtime_chonkcpp_shared_experts=memfd.
 ct_runtime_chonkcpp_shared_experts: auto
 ct_runtime_chonkcpp_shared_worker_ram_gib: 3
 ct_runtime_chonkcpp_download_models: false

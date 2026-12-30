@@ -244,8 +244,7 @@ The default upstream deployment is unchanged. To evaluate the
 [fork](https://github.com/ktooi/chonk.cpp/tree/feat/shared-experts), use
 [ADR-015](../../adr/adr-015-chonkcpp-shared-experts.md) and its
 [engine test plan](https://github.com/ktooi/chonk.cpp/blob/feat/shared-experts/docs/SHARED_EXPERTS.md).
-Each replica maps the same immutable MoE expert pages from the same Linux
-files. Each request runs on one GPU with its own KV state and expert cache.
+Replicas share GGUF pages or a pinned RAM copy of the same host experts. Each request runs on one GPU with its own KV state and expert cache.
 Different files or models do not share these pages.
 
 ### Build and deploy a trial
@@ -340,7 +339,16 @@ For NFS, use one coherent mount. Never overwrite or truncate a live GGUF.
   worker. The default is `"off"`. Use `auto` to attempt CUDA registration
   with a shared pageable fallback, `pinned` to require registration or
   `pageable` to skip it. Model hash verification is required for sharing.
+- For trusted Linux CUDA replicas that lack read-only registration, pass
+  `-e ct_runtime_chonkcpp_shared_experts=memfd` after the example vars.
+  Use a dedicated service UID and the same network namespace. Peers can
+  write the shared copy, so keep untrusted code under a different UID.
+  Every replica must register the entire arena with CUDA and report
+  in-graph support for every MoE group. Check the PSS of
+  `/memfd:chonk-experts (deleted)` in each server's smaps. This mode has
+  no automatic fallback. It does not need a large /dev/shm mount.
 - The RAM estimate counts the target GGUF set once per shared `model_ref`
+  and backing type (direct GGUF and memfd are charged separately),
   plus `ct_runtime_chonkcpp_shared_worker_ram_gib` (default 3) per shared
   worker. Drafts and auxiliary tables are charged per process. Private
   workers still pay the original full cost. Four shared Nano replicas

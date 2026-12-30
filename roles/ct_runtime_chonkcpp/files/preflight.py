@@ -28,10 +28,11 @@ def ram_plan(sources, refs, modes, shared_worker_gib):
             overhead += 1
             continue
         overhead += shared_worker_gib
+        group = (ref, mode == "memfd")
         for item in source["files"]:
-            if ref not in seen or item in (source.get("draft"), source.get("host_table")):
+            if group not in seen or item in (source.get("draft"), source.get("host_table")):
                 files.append(item)
-        seen.add(ref)
+        seen.add(group)
     return files, overhead
 
 

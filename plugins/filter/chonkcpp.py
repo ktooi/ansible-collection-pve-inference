@@ -101,13 +101,14 @@ def chonkcpp_plan(instances, models, defaults, mount, download, verify):
                 f"{name}: invalid GPU, port, VRAM tier, context, slots or cache settings.")
         require(all(w["port"] != opts["port"] for w in workers), f"{name}: duplicate port.")
         mode, budget = opts["shared_experts"], opts["vram_budget_mib"]
-        require(mode in ("off", "auto", "pinned", "pageable") and number(budget, 0, 2147483647),
+        require(mode in ("off", "auto", "pinned", "pageable", "memfd") and number(budget, 0, 2147483647),
                 f"{name}: invalid shared_experts or vram_budget_mib.")
         if mode != "off" or budget:
             require(defaults.get("fork") is True, f"{name}: shared experts and VRAM budgets require the fork archive.")
         if mode != "off":
             require(verify, f"{name}: shared experts require model hash verification.")
-            sharing[ref] = sharing.get(ref, 0) + 1
+            group = (ref, mode == "memfd")
+            sharing[group] = sharing.get(group, 0) + 1
         require(not (budget and opts["cache_mib"]), f"{name}: a VRAM budget requires cache_mib=0.")
         per_gpu.setdefault(opts["gpu_index"], []).append(opts)
         signature = (ref, family, opts["context"] // opts["parallel"])
@@ -131,7 +132,7 @@ def chonkcpp_plan(instances, models, defaults, mount, download, verify):
         source = sources[ref]
         require(source["family"] == family, f"{name}: model_family differs for the same model_ref.")
         workers.append(dict(opts, name=name, source=source, alias=alias,
-                            shared_ordinal=sharing[ref] if mode != "off" else 0,
+                            shared_ordinal=sharing[group] if mode != "off" else 0,
                             service=defaults["service_name"] if legacy else f"chonkcpp@{name}.service",
                             manifest="model-storage.json" if legacy else f"model-storage-{name}.json",
                             host="127.0.0.1" if host == "0.0.0.0" else host))

@@ -100,8 +100,9 @@ class ChonkTests(unittest.TestCase):
                 elif not self.authorized():
                     self.send_error(401)
                 elif self.path == "/chonk_stats":
-                    self.reply(dict(shared_experts=dict(mode="pageable", workers=2, expert_bytes=10,
-                                                        registered_bytes=0, groups=2, groups_in_graph=0)))
+                    self.reply(dict(shared_experts=getattr(fixture, "shared_stats", dict(
+                        mode="pageable", workers=2, expert_bytes=10, registered_bytes=0,
+                        groups=2, groups_in_graph=0))))
                 elif self.path == "/props":
                     self.reply(dict(total_slots=1, model_path=str(fixture.model / fixture.filename),
                                     default_generation_settings=dict(n_ctx=fixture.context)))
@@ -348,6 +349,16 @@ class ChonkTests(unittest.TestCase):
             self.assertIn("--force-cmoe --shared-experts auto --vram-budget-mib " + str(budget), unit)
         self.assertNotIn("restarted chonkcpp@", self.play())
 
+    def test_fork_memfd(self):
+        self.fork_archive()
+        self.values["ct_runtime_chonkcpp_shared_experts"] = "memfd"
+        self.shared_stats = dict(mode="memfd", workers=1, expert_bytes=10, registered_bytes=4096,
+                                 groups=2, groups_in_graph=2)
+        self.play()
+        self.assertIn("--shared-experts memfd", self.unit.read_text())
+        self.shared_stats["groups_in_graph"] = 1
+        self.assertIn("Check the pinned fork revision", self.play(False))
+
     def test_fork_safety(self):
         self.values["ct_runtime_chonkcpp_shared_experts"] = "auto"
         self.assertIn("require the fork archive", self.play(False))
@@ -402,6 +413,9 @@ class ChonkTests(unittest.TestCase):
                                             ["pinned", "auto", "off", "auto", "pageable"], 3)
         self.assertEqual(files, [a, part, draft, b, a, part, draft, draft])
         self.assertEqual(overhead, 13)
+        files, overhead = PROBE["ram_plan"](sources, ["two"] * 3, ["memfd", "pageable", "memfd"], 3)
+        self.assertEqual(files, [b, b])
+        self.assertEqual(overhead, 9)
 
     def test_conflicting_workers_are_rejected_before_download(self):
         workers = [dict(name="a", model_ref="nano"), dict(name="b", model_ref="nano", port=8132)]
