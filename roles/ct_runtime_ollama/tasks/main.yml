@@ -2,6 +2,21 @@
 - name: Load OS/distribution specific variables
   ansible.builtin.import_tasks: variables.yml
 
+- name: Validate the Linux amd64 archive and Ollama server settings
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['architecture'] == 'x86_64'
+      - ct_runtime_ollama_binary_sha256 is match('^[0-9a-f]{64}\Z')
+      - ct_runtime_ollama_binary_dest_dir is match('^/[a-zA-Z0-9_./-]+\Z')
+      - "'..' not in ct_runtime_ollama_binary_dest_dir.split('/')"
+      - ct_runtime_ollama_no_cloud is boolean
+      - ct_runtime_ollama_context_length is none or (ct_runtime_ollama_context_length is integer and ct_runtime_ollama_context_length > 0)
+      - ct_runtime_ollama_num_parallel is none or (ct_runtime_ollama_num_parallel is integer and ct_runtime_ollama_num_parallel >= 0)
+      - ct_runtime_ollama_flash_attention is none or ct_runtime_ollama_flash_attention is boolean
+      - ct_runtime_ollama_kv_cache_type in ['', 'f16', 'q8_0', 'q4_0']
+      - ct_runtime_ollama_kv_cache_type not in ['q8_0', 'q4_0'] or ct_runtime_ollama_flash_attention is true
+    fail_msg: Use a pinned Linux amd64 archive and enable flash attention for quantized KV cache.
+
 - name: Require a dedicated Ollama directory and a writable mount for pulls
   ansible.builtin.assert:
     that:
@@ -32,10 +47,38 @@
   changed_when: false
   when: ct_model_nfs is defined
 
-- name: Download Ollama binary archive
+- name: Install Ollama archive tools
+  ansible.builtin.package:
+    name: [tar, zstd]
+    state: present
+
+# The release omits these directory entries. Tar creates them using the
+# deployer's umask, which can prevent the service account from traversing them.
+- name: Inspect Ollama archive parents without changing existing system directories
+  ansible.builtin.stat:
+    path: "{{ ct_runtime_ollama_binary_dest_dir }}{{ item }}"
+    get_checksum: false
+    get_mime: false
+  loop: ["", "/bin", "/lib", "/lib/ollama"]
+  register: ct_runtime_ollama_parents
+
+- name: Create missing Ollama archive parents for the service account
+  ansible.builtin.file:
+    path: "{{ ct_runtime_ollama_binary_dest_dir }}{{ item.item }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ ct_runtime_ollama_parents.results }}"
+  loop_control:
+    label: "{{ ct_runtime_ollama_binary_dest_dir }}{{ item.item }}"
+  when: not item.stat.exists
+
+- name: Download and verify the Ollama binary archive
   ansible.builtin.get_url:
     url: "{{ ct_runtime_ollama_binary_url }}"
     dest: "{{ ct_runtime_ollama_binary_archive }}"
+    checksum: "sha256:{{ ct_runtime_ollama_binary_sha256 }}"
+    use_netrc: false
+    timeout: 120
     mode: "0644"
 
 - name: Extract Ollama binary archive
@@ -43,6 +86,15 @@
     src: "{{ ct_runtime_ollama_binary_archive }}"
     dest: "{{ ct_runtime_ollama_binary_dest_dir }}"
     remote_src: true
+    extra_opts: [--no-same-owner, --same-permissions]
+  notify: Restart ollama
+  when: not ansible_check_mode
+
+- name: Verify that the Ollama service account can run the installed binary
+  ansible.builtin.command:
+    argv: [runuser, -u, "{{ ct_runtime_ollama_user }}", --, test, -x, "{{ ct_runtime_ollama_binary_dest_dir }}/bin/ollama"]
+  changed_when: false
+  when: not ansible_check_mode
 
 - name: Ensure Ollama models directory exists
   ansible.builtin.file:
@@ -82,7 +134,6 @@
 
 - name: Apply the startup guards before starting the runtime
   ansible.builtin.meta: flush_handlers
-  when: ct_model_nfs is defined or ct_runtime_supervision is defined
 
 - name: Enable and start Ollama service
   ansible.builtin.service:
@@ -90,18 +141,33 @@
     enabled: true
     state: started
 
-- name: Pull configured Ollama model
-  ansible.builtin.command: "/usr/local/bin/ollama show {{ ct_runtime_ollama_model }}"
-  register: ct_runtime_ollama_model_show
-  changed_when: false
-  failed_when: false
+- name: Ensure the selected Ollama instance has the requested model
   when:
     - ct_runtime_ollama_pull_model
     - ct_runtime_ollama_model | length > 0
+    - not ansible_check_mode
+  environment:
+    OLLAMA_HOST: "{{ ct_runtime_ollama_client_host }}"
+  block:
+    - name: Wait for the configured Ollama listener
+      ansible.builtin.uri:
+        url: "http://{{ ct_runtime_ollama_client_host }}/api/version"
+        use_proxy: false
+        use_netrc: false
+        timeout: 5
+      register: ct_runtime_ollama_api
+      until: ct_runtime_ollama_api.status | default(0) == 200
+      retries: 30
+      delay: 2
 
-- name: Pull configured Ollama model when missing
-  ansible.builtin.command: "/usr/local/bin/ollama pull {{ ct_runtime_ollama_model }}"
-  when:
-    - ct_runtime_ollama_pull_model
-    - ct_runtime_ollama_model | length > 0
-    - ct_runtime_ollama_model_show.rc != 0
+    - name: Check for the configured Ollama model
+      ansible.builtin.command:
+        argv: ["{{ ct_runtime_ollama_binary_dest_dir }}/bin/ollama", show, "{{ ct_runtime_ollama_model }}"]
+      register: ct_runtime_ollama_model_show
+      changed_when: false
+      failed_when: false
+
+    - name: Pull the configured Ollama model when missing
+      ansible.builtin.command:
+        argv: ["{{ ct_runtime_ollama_binary_dest_dir }}/bin/ollama", pull, "{{ ct_runtime_ollama_model }}"]
+      when: ct_runtime_ollama_model_show.rc != 0

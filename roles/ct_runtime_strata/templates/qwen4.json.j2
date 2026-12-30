@@ -18,6 +18,9 @@
     "--expert-cache", "auto", "--prefill", "4096", "--spec", "2",
     "--vram-reserve-mib", "{{ (ct_runtime_strata_vram_reserve_gib * 1024) | int }}",
     "--kv", "{{ ct_runtime_strata_kv }}",
+{% if ct_runtime_strata_qwen4_conversation_cache_min_tokens is not none %}
+    "--conversation-cache-min-tokens", "{{ ct_runtime_strata_qwen4_conversation_cache_min_tokens }}",
+{% endif %}
 {% if ct_runtime_strata_kv_resident %}
     "--kv-resident", "{{ ct_runtime_strata_kv_resident }}",
 {% endif %}

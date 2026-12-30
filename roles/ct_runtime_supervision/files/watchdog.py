@@ -38,7 +38,7 @@ def response_error(response, profile, family, model, server):
     if profile == "ollama":
         return None if isinstance(body.get("version"), str) and body["version"] else "missing version"
     if profile == "sdcpp":
-        return None if body.get("state") == "ready" else "model unavailable"
+        return None if body.get("state") in ("configured", "ready") else "model unavailable"
     if body.get("status") != "ok":
         return "unexpected worker status"
     if profile == "strata":

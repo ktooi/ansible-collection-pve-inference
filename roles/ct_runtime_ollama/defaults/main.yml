@@ -8,8 +8,14 @@ ct_runtime_ollama_bind_host: "{{ ct_runtime_launcher_bind_host | default('0.0.0.
 ct_runtime_ollama_port: "{{ ct_runtime_launcher_port | default(11434) }}"
 ct_runtime_ollama_model: "{{ ct_runtime_launcher_model | default('', true) }}"
 ct_runtime_ollama_serve_models_path: /var/lib/ollama
-ct_runtime_ollama_binary_url: https://github.com/ollama/ollama/releases/download/v0.6.8/ollama-linux-amd64.tgz
-ct_runtime_ollama_binary_archive: /tmp/ollama-linux-amd64.tgz
+ct_runtime_ollama_binary_url: https://github.com/ollama/ollama/releases/download/v0.40.26/ollama-linux-amd64.tar.zst
+ct_runtime_ollama_binary_archive: /var/cache/ollama-v0.40.26-linux-amd64.tar.zst
+ct_runtime_ollama_binary_sha256: af4d3fd9162092b20626fcf1c28903d45fffe4b32a58a10343121467122a802d
+ct_runtime_ollama_no_cloud: false
+ct_runtime_ollama_context_length: null
+ct_runtime_ollama_num_parallel: null
+ct_runtime_ollama_flash_attention: null
+ct_runtime_ollama_kv_cache_type: ""
 ct_runtime_ollama_binary_dest_dir: /usr/local
 ct_runtime_ollama_extra_args: "{{ ct_runtime_launcher_extra_args | default('') }}"
 ct_runtime_ollama_pull_model: false

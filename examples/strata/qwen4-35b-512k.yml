@@ -17,6 +17,8 @@ ct_runtime_strata_gpu_ids: [0, 1, 2, 3]
 ct_runtime_strata_context: 524288
 ct_runtime_strata_kv: int8
 ct_runtime_strata_kv_resident: 32768
+# Optional minimum conversation length to park in RAM. Zero includes short side requests.
+# ct_runtime_strata_qwen4_conversation_cache_min_tokens: 1024
 ct_runtime_strata_served_model_name: qwen4
 # Optional bearer token from Ansible Vault. Authenticated Nano also needs the Python server.
 # ct_runtime_strata_api_key: "{{ vault_strata_api_key }}"

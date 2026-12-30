@@ -58,6 +58,6 @@
     enabled: true
     state: started
 
-- name: Wait for the preloaded model to become ready
+- name: Wait for sd.cpp to report a configured model
   ansible.builtin.import_tasks: readiness.yml
   when: ct_runtime_sdcpp_check_ready

@@ -2,7 +2,7 @@
 # Deployment-validation profile, not a verified four-GPU memory budget.
 # Confirm four CUDA devices and sufficient free capacity before applying.
 # This does not stop another service or reserve VRAM against an LLM.
-ct_runtime_sdcpp_revision: fc350be2ceeeb859bcc201ac435591ed7d46821d
+ct_runtime_sdcpp_revision: 400a53052b71177602590abfb33f8a39829d7d0a
 ct_runtime_sdcpp_cuda: true
 ct_runtime_sdcpp_cuda_home: /usr/local/cuda
 # Build only the architecture used by the intended RTX 3090 trial.

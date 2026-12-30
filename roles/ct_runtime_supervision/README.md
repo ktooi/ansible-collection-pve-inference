@@ -55,7 +55,7 @@ and `RestartSec=`.
 | Strata | Selected IDs with virtual memory management support | `/health` with status `ok`, expected model, family and `loaded: true` on Python or matching `arch` on native Nano |
 | Muse | First visible device | `/health` with status `ok` |
 | chonk.cpp | Selected GPU index | `/health` with status `ok` |
-| sd.cpp | Minimum count and explicit `cudaN` placements, skipped on CPU | `/sdcpp/v1/models/status` with state `ready` |
+| sd.cpp | Minimum count and explicit `cudaN` placements, skipped on CPU | `/sdcpp/v1/models/status` with state `configured` or legacy `ready` |
 | vLLM | Core TP × PP, one for Omni, skipped for non-CUDA devices | `/health` |
 | SGLang | Tensor parallel size | `/health` |
 | TGI | First visible device | `/health` |

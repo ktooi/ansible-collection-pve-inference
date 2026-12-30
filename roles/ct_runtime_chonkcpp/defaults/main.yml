@@ -6,7 +6,7 @@ ct_runtime_chonkcpp_home: /var/lib/chonkcpp
 ct_runtime_chonkcpp_install_dir: /opt/chonkcpp
 ct_runtime_chonkcpp_service_name: chonkcpp.service
 # A LAN copy must match the pinned Linux x64 CUDA bundle.
-ct_runtime_chonkcpp_archive_url: https://github.com/V3sr/chonk.cpp/releases/download/v2.4.2/chonk-v2.4.2-linux-x64-cuda.tar.gz
+ct_runtime_chonkcpp_archive_url: https://github.com/V3sr/chonk.cpp/releases/download/v2.6.0/chonk-v2.6.0-linux-x64-cuda.tar.gz
 ct_runtime_chonkcpp_driver_library_path: /usr/local/nvidia/lib64:/usr/local/nvidia/lib
 
 # Existing inventories continue to opt into model downloads by setting a mirror URL.
@@ -22,7 +22,7 @@ ct_runtime_chonkcpp_nfs_read_only: "{{ ct_model_nfs.read_only | default(true) }}
 ct_runtime_chonkcpp_nfs_version: "{{ ct_model_nfs.version | default('4.1') }}"
 ct_runtime_chonkcpp_storage_reserve_gib: 5
 ct_runtime_chonkcpp_download_timeout: 600
-# V3sr community conversions published in the v2.4.2 README.
+# V3sr community conversions from the v2.6.0 launcher manifest.
 ct_runtime_chonkcpp_model:
   name: NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf
   size: 53382838528
@@ -39,6 +39,8 @@ ct_runtime_chonkcpp_context: 524288
 ct_runtime_chonkcpp_parallel: 1
 ct_runtime_chonkcpp_ubatch: 512
 ct_runtime_chonkcpp_cache_mib: 0
+# Positive MiB opt into local NVMe streaming and sparse prefill reuse.
+ct_runtime_chonkcpp_nvme_prefill_cache_mib: 0
 ct_runtime_chonkcpp_bind_host: 127.0.0.1
 ct_runtime_chonkcpp_port: 8320
 ct_runtime_chonkcpp_served_model_name: nemochonk-nano

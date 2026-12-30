@@ -37,6 +37,8 @@ ct_runtime_strata_kv_init: "{{ ct_runtime_strata_context }}"
 ct_runtime_strata_kv: "{{ ct_runtime_strata_profile.kv }}"
 # Qwen4 only. Stream older KV pages to host RAM for long contexts. Zero keeps all KV on GPU.
 ct_runtime_strata_kv_resident: "{{ 32768 if ct_runtime_strata_model_family == 'qwen4' and ct_runtime_strata_context >= 65536 else 0 }}"
+# null delegates to Strata. Set 0 to keep short conversations eligible.
+ct_runtime_strata_qwen4_conversation_cache_min_tokens: null
 ct_runtime_strata_mtp: false
 ct_runtime_strata_readiness_retries: 120
 ct_runtime_strata_readiness_delay: 5

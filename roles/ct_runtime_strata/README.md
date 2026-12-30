@@ -20,10 +20,10 @@ leaves the old unit running. Stop competing services first when sharing GPUs.
 - For a source build, provide a compatible CUDA development toolkit with
   nvcc and cuBLAS, plus outbound GitHub and apt access. The role installs
   CMake (3.24 or later required), Ninja and a C++ compiler. It builds the selected target from
-  [Strata v0.2.44](https://github.com/Niko1221/Strata/tree/464a7bde8c67caf98a65a971fa8bc9856720941c/engine)
-  and checks for engine version `0.1.96` before any model transfer.
+  [Strata v0.2.46](https://github.com/Niko1221/Strata/tree/d339af10f7739b49ffcf49349250d7aef39a45a3/engine)
+  and checks for engine version `0.1.98` before any model transfer.
   For Nano use only the native `strata-nemochonk` CMake target.
-  The [packaging script](https://github.com/Niko1221/Strata/blob/v0.2.44/tools/packaging/nemochonk/build.py#L185-L188)
+  The [packaging script](https://github.com/Niko1221/Strata/blob/v0.2.46/tools/packaging/nemochonk/build.py#L185-L188)
   can distribute the pack-only `ncx` engine under the same executable name.
   Check for `--kv-init`, `--served-model-name` and safetensors in `--help`
   before using a prebuilt executable. The role leaves a supplied binary in place.
@@ -43,7 +43,7 @@ leaves the old unit running. Stop competing services first when sharing GPUs.
 
 On the mirror host, set `webroot` to the exported repository root. This
 downloads the two GGUF shards (36,239,364,384 bytes). The role uses the
-[upstream file sizes and SHA-256 pins](https://github.com/Niko1221/Strata/blob/v0.2.44/terminal/strata_control/qwen4_family.py).
+[upstream file sizes and SHA-256 pins](https://github.com/Niko1221/Strata/blob/v0.2.46/terminal/strata_control/qwen4_family.py).
 This is a third-party quantization. A matching hash identifies the release
 bytes and does not assess the model's behavior. NVIDIA and RadixArk NVFP4
 safetensors and `.strata` packs are unsupported here.
@@ -74,7 +74,7 @@ The role compiles `strata` with CUDA and `STRATA_GEOMETRY=q4_lite`. A supplied
 engine must report the pinned version and geometry. Both modes require GitHub
 access for the initial source checkout and a Python package index for the
 release's pinned `terminal/requirements.txt` in a dedicated venv. The
-[upstream direct preparation tool](https://github.com/Niko1221/Strata/blob/v0.2.44/terminal/tools/qwen4_direct.py)
+[upstream direct preparation tool](https://github.com/Niko1221/Strata/blob/v0.2.46/terminal/tools/qwen4_direct.py)
 creates tokenizer data and maps in the service home. The weights remain on
 the mount. Keep them available and immutable during inference. Changes to file paths, sizes,
 timestamps or inode numbers select a new local cache. Older cache directories are retained.
@@ -217,6 +217,15 @@ It checks the release commit and working tree before compiling. A new executable
 path triggers a service restart. The old build and checkout remain on disk.
 The model revision is unchanged, so verified shards are reused.
 
+The [v0.2.46 server](https://github.com/Niko1221/Strata/blob/v0.2.46/terminal/serve/server.py#L5411-L5430)
+applies the 1,024-token threshold for parking conversations in RAM even
+when no explicit cache budget is set, if the engine supports the flag.
+This protects a long conversation from eviction by short title or summary
+requests. For Qwen4, leave `ct_runtime_strata_qwen4_conversation_cache_min_tokens`
+unset for upstream behavior, set a token threshold up to the context length,
+or set zero to make short conversations eligible as well. This option does
+not allocate a cache or change the context limit.
+
 With `ct_runtime_strata_binary` set, select the new native executable yourself.
 Use a new path for the update so the unit changes and systemd restarts the
 service. For Nano the role checks CLI capabilities and leaves version selection to you.
@@ -319,6 +328,7 @@ All keys below have the prefix `ct_runtime_strata_`. See [defaults](defaults/mai
 | `vram_reserve_gib` | 1.5 | Per-GPU headroom for expert cache sizing. This does not cap total GPU memory. |
 | `context`, `kv` | 524288, profile KV | Combined limit. Nano uses `q8_0` (also `bf16`, `q4_0`), Qwen4 uses `int8` (also `fp16`). |
 | `kv_init` | `context` | Nano initial KV allocation in tokens, from 256 through `context`. |
+| `qwen4_conversation_cache_min_tokens` | `null` | Qwen4 only. Override the minimum conversation length for RAM caching. |
 | `kv_resident` | 32768 for Qwen4 at 64K or longer, else 0 | GPU-resident KV window for Qwen4. Zero disables streaming. |
 | `mtp` | false | Nano only. Use the embedded speculative head at depth 2 when enabled. |
 | `readiness_retries`, `readiness_delay` | 120, 5 | Health retries and seconds between retries. |
@@ -337,7 +347,7 @@ All keys below have the prefix `ct_runtime_strata_`. See [defaults](defaults/mai
 By default the service maps the full context at startup. Strata
 [fixed a VRAM reserve issue in v0.2.39](https://github.com/Niko1221/Strata/issues/10711#issuecomment-7974422537)
 that affected fresh 522K requests during elastic growth. To start with a smaller
-KV cache on v0.2.44, set `ct_runtime_strata_kv_init: 4096`. The service keeps
+KV cache on v0.2.46, set `ct_runtime_strata_kv_init: 4096`. The service keeps
 `--elastic 1` and the same `--ctx` limit. The engine can use the available
 VRAM for experts. Test retrieval on a fresh long request before relying on it.
 

@@ -94,7 +94,8 @@
     that:
       - ct_runtime_strata_kv in ['bf16', 'q8_0', 'q4_0']
       - ct_runtime_strata_kv_resident == 0
-    fail_msg: Use bf16, q8_0 or q4_0 and omit kv_resident for Nano.
+      - ct_runtime_strata_qwen4_conversation_cache_min_tokens is none
+    fail_msg: Use bf16, q8_0 or q4_0 and omit kv_resident and the Qwen4 conversation cache setting for Nano.
   when: ct_runtime_strata_model_family == 'nemochonk'
 
 - name: Validate the Qwen4 GGUF settings
@@ -102,8 +103,14 @@
     that:
       - ct_runtime_strata_kv in ['int8', 'fp16']
       - ct_runtime_strata_kv_init == ct_runtime_strata_context
+      - >-
+        ct_runtime_strata_qwen4_conversation_cache_min_tokens is none or
+        (ct_runtime_strata_qwen4_conversation_cache_min_tokens is integer and
+         0 <= ct_runtime_strata_qwen4_conversation_cache_min_tokens <= ct_runtime_strata_context)
       - not ct_runtime_strata_mtp
-    fail_msg: Use int8 or fp16 for Qwen4 and omit the Nano kv_init and MTP options.
+    fail_msg: >-
+      Use int8 or fp16 for Qwen4 and omit the Nano kv_init and MTP options.
+      Set qwen4_conversation_cache_min_tokens to null or an integer from 0 through context.
   when: ct_runtime_strata_model_family == 'qwen4'
 
 - name: Validate Strata service restart and logging policy
