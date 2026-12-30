@@ -15,6 +15,27 @@ Supported CT distributions: Debian 12/13, Ubuntu 22.04/24.04 LTS, and RHEL/AlmaL
     - role: ktooi.pve_inference.ct_runtime_sglang
 ```
 
+## Release and migration
+
+The [1.0.1 package](https://github.com/sgl-project/sglang/releases/tag/v1.0.1)
+uses `sglang serve`. This pin can change an existing installation. Use a dedicated
+virtual environment with Python 3.11 or newer (3.12 recommended), a compatible CUDA driver and
+wheels. For an existing unpinned installation, `ct_runtime_sglang_version: ""`
+preserves the previous package selection. Other versions retain the legacy
+`python -m sglang.launch_server` entry point.
+
+For a compatible Qwen4 model with a separate local tokenizer, set the following
+variables and remove equivalent flags from `extra_args`.
+
+```yaml
+ct_runtime_sglang_tokenizer_path: /mnt/models/qwen4-tokenizer
+ct_runtime_sglang_tool_call_parser: qwen4
+ct_runtime_sglang_reasoning_parser: qwen4
+```
+
+EAGLE with top-k 1 uses one fewer speculative step than the verification token
+budget. The default budget of three yields two steps when MTP is enabled.
+
 ## Variables
 
 | Variable | Description | Default | Allowed values |
@@ -32,9 +53,12 @@ Supported CT distributions: Debian 12/13, Ubuntu 22.04/24.04 LTS, and RHEL/AlmaL
 | `ct_runtime_sglang_context_length` | Context length | `{{ ct_runtime_launcher_context_length | default(8192) }}` | Integer `>=1` |
 | `ct_runtime_sglang_dtype` | Dtype | `{{ ct_runtime_launcher_dtype | default('auto') }}` | Runtime-supported dtype |
 | `ct_runtime_sglang_enable_mtp` | Enable SGLang MTP-style speculative decoding (EAGLE settings for DeepSeek-style MTP) | `false` | `true` / `false` |
-| `ct_runtime_sglang_mtp_num_draft_tokens` | Draft tokens used with MTP/EAGLE flags when enabled | `3` | Integer `>=1` |
+| `ct_runtime_sglang_mtp_num_draft_tokens` | Verification token budget for MTP/EAGLE | `3` | Integer `>=2` when enabled |
 | `ct_runtime_sglang_extra_args` | Extra launcher args | `{{ ct_runtime_launcher_extra_args | default('') }}` | String |
-| `ct_runtime_sglang_version` | Optional pinned package version | `""` | Empty or version string |
+| `ct_runtime_sglang_version` | SGLang package version | `1.0.1` | Empty or version string |
+| `ct_runtime_sglang_tokenizer_path` | Tokenizer path or ID | `""` | Plain path or model ID |
+| `ct_runtime_sglang_tool_call_parser` | Tool parser | Shared launcher value or empty | Parser name |
+| `ct_runtime_sglang_reasoning_parser` | Reasoning parser | Shared launcher value or empty | Parser name |
 
 ## Shared service supervision
 

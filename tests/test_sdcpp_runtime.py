@@ -204,6 +204,10 @@ class SdcppSettingsTests(SdcppFixture):
     def test_invalid_inputs_stop_before_configuration(self):
         cases = [
             {'ct_runtime_sdcpp_revision': 'main'},
+            {'ct_runtime_sdcpp_weight_residency_ttl': -2},
+            {'ct_runtime_sdcpp_max_generation_pixels': 4095},
+            {'ct_runtime_sdcpp_max_generation_pixels': 67108865},
+            {'ct_runtime_sdcpp_extra_args': ['--eager-load']},
             {'ct_runtime_sdcpp_cuda': 'false'},
             {'ct_runtime_sdcpp_private_tmp': 'false'},
             {'ct_runtime_sdcpp_extra_args': '--steps 8'},
@@ -288,6 +292,8 @@ class SdcppSettingsTests(SdcppFixture):
         ]
         status, output = self.run_tasks(tasks, {
             'ct_runtime_sdcpp_extra_args': extra,
+            'ct_runtime_sdcpp_weight_residency_ttl': 0,
+            'ct_runtime_sdcpp_max_generation_pixels': 8388608,
             'ct_runtime_sdcpp_components': {
                 'diffusion_model': str(self.model), 'clip_l': str(component),
                 'llm_vision': str(component), 'embeddings_connectors': str(component),
@@ -299,6 +305,9 @@ class SdcppSettingsTests(SdcppFixture):
         actual = json.loads(process.stdout)
         self.assertEqual(actual, json.loads(arguments.read_text())[1:])
         self.assertEqual(actual[-len(extra):], extra)
+        self.assertIn('--eager-load', actual)
+        self.assertEqual(actual[actual.index('--weight-residency-ttl') + 1], '0')
+        self.assertEqual(actual[actual.index('--max-generation-pixels') + 1], '8388608')
         self.assertIn('--clip_l', actual)
         self.assertIn('--llm_vision', actual)
         self.assertIn('--embeddings-connectors', actual)
@@ -597,8 +606,8 @@ class SdcppModelsTests(SdcppFixture):
 
 
 class SdcppReadinessTests(SdcppFixture):
-    def test_http_success_requires_a_loaded_ready_model(self):
-        for state in ['ready', 'empty', 'error']:
+    def test_http_success_requires_a_configured_or_legacy_ready_model(self):
+        for state in ['ready', 'configured', 'empty', 'error']:
             with self.subTest(state=state):
                 url, requests = self.http_fixture(json.dumps({'state': state}).encode())
                 status, output = self.run_tasks([
@@ -609,8 +618,8 @@ class SdcppReadinessTests(SdcppFixture):
                     'ct_runtime_sdcpp_readiness_retries': 1,
                     'ct_runtime_sdcpp_readiness_delay': 0,
                 })
-                self.assertEqual(status == 0, state == 'ready', output)
-                self.assertEqual('READY_FOLLOW_UP' in output, state == 'ready', output)
+                self.assertEqual(status == 0, state in ('ready', 'configured'), output)
+                self.assertEqual('READY_FOLLOW_UP' in output, state in ('ready', 'configured'), output)
                 self.assertTrue(requests)
                 self.assertEqual(set(requests), {'/sdcpp/v1/models/status'})
 

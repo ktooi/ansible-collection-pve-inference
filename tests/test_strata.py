@@ -280,6 +280,9 @@ esac
         self.assertIn("qwen4 requires gguf", self.play(False))
         self.values["ct_runtime_strata_model_format"] = "gguf"
         self.assertIn("Use int8 or fp16", self.play(False))  # Nano's q8_0
+        self.values.update(ct_runtime_strata_kv="int8", ct_runtime_strata_qwen4_conversation_cache_min_tokens=-1)
+        self.assertIn("qwen4_conversation_cache_min_tokens", self.play(False))
+        self.values.pop("ct_runtime_strata_qwen4_conversation_cache_min_tokens")
         self.values.update(ct_runtime_strata_kv="int8", ct_runtime_strata_download_models=False)
         self.values.pop("ct_runtime_strata_files")
         output = self.play(False)
@@ -360,6 +363,7 @@ esac
     @unittest.skipUnless(shutil.which("git"), "requires Git")
     def test_qwen4_gguf(self):
         self.setup_qwen4()
+        self.values["ct_runtime_strata_qwen4_conversation_cache_min_tokens"] = 0
         self.key = "example-test-token"
         self.values["ct_runtime_strata_api_key"] = self.key
         self.health["api_key"] = True
@@ -382,6 +386,7 @@ esac
         args = dict(zip(params["args"][::2], params["args"][1::2]))
         self.assertEqual(args["--max-context"], "524288")
         self.assertEqual(args["--kv-resident"], "32768")
+        self.assertEqual(args["--conversation-cache-min-tokens"], "0")
         self.assertEqual(args["--kv"], "int8")
         first, second = (self.model / k for k in self.files)
         self.assertEqual(args["--native"], str(first))
@@ -420,6 +425,7 @@ esac
         first = json.loads(config.read_text())
         args = dict(zip(first["args"][::2], first["args"][1::2]))
         self.assertEqual(args["--native"], str(self.model / "variant.gguf"))
+        self.assertNotIn("--conversation-cache-min-tokens", args)
         self.assertEqual(args["--ple-gguf"], args["--native"])
         self.assertEqual(first["model_name"], "variant")
         self.assertIn("changed=0", self.play())

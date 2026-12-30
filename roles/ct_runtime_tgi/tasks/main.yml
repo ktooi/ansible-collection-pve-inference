@@ -2,6 +2,15 @@
 - name: Load OS/distribution specific variables
   ansible.builtin.import_tasks: variables.yml
 
+- name: Validate TGI launcher and token budgets
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_tgi_dtype in ['auto', 'float16', 'bfloat16']
+      - ct_runtime_tgi_max_total_tokens is integer and ct_runtime_tgi_max_total_tokens > 1
+      - ct_runtime_tgi_max_input_length is integer and 0 < ct_runtime_tgi_max_input_length < ct_runtime_tgi_max_total_tokens
+      - ct_runtime_tgi_version is string
+    fail_msg: Use auto, float16 or bfloat16 and reserve output space by keeping max_input_length below max_total_tokens.
+
 - name: Validate shared runtime supervision
   ansible.builtin.include_role:
     name: ktooi.pve_inference.ct_runtime_supervision
@@ -16,10 +25,30 @@
     tasks_from: runtime
   when: ct_model_nfs is defined
 
-- name: Install TGI launcher package(s)
+- name: Install optional TGI dependencies
   ansible.builtin.pip:
     name: "{{ ct_runtime_tgi_packages }}"
     executable: pip3
+  when: ct_runtime_tgi_packages | length > 0
+  notify: Restart tgi
+
+- name: Read the native TGI launcher version
+  ansible.builtin.command:
+    argv: ["{{ ct_runtime_tgi_launcher_cmd }}", --version]
+  register: ct_runtime_tgi_launcher_version
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Require the preinstalled TGI launcher before changing the service
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_tgi_launcher_version.rc == 0
+      - not ct_runtime_tgi_version or ct_runtime_tgi_version in ct_runtime_tgi_launcher_version.stdout.split()
+    fail_msg: >-
+      Provision the native TGI stack and text-generation-launcher {{ ct_runtime_tgi_version }} at
+      {{ ct_runtime_tgi_launcher_cmd }}. The Python text-generation client does not include the launcher.
+  when: not ansible_check_mode
 
 - name: Render TGI environment file
   ansible.builtin.template:

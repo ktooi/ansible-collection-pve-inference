@@ -12,7 +12,7 @@ ct_runtime_chonkcpp_models:
   qwen:
     model_family: qwen4-moe
     model_dir: "{{ ct_runtime_chonkcpp_model_mount }}/qwen"
-    # V3sr/Qwen4-35B-A3B-chonk-GGUF, v2.4.2 launcher model pack
+    # V3sr/Qwen4-35B-A3B-chonk-GGUF, v2.6.0 launcher model pack
     model:
       name: Qwen4-35B-A3B-Q5_K_M-F16p-00001-of-00002.gguf
       size: 27540528480

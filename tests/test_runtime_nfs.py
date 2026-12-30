@@ -112,7 +112,8 @@ cat '{self.live}'
         steps = yaml.safe_load(main.read_text())
         # Keep the real NFS, access and directory decisions. Never run an ownership change.
         keep = [t for t in steps if "ct_model_nfs is defined" == t.get("when")]
-        create = next(t for t in steps if "ansible.builtin.file" in t)
+        create = next(t for t in steps if t.get("ansible.builtin.file", {}).get("path")
+                      == "{{ ct_runtime_ollama_serve_models_path }}")
         keep.append({"ansible.builtin.fail": {"msg": "unexpected directory change"}, "when": create["when"]})
         main.write_text(yaml.safe_dump(keep))
         runner = self.root / "runuser"

@@ -1,8 +1,8 @@
 ---
 # tools/packaging/nemochonk/build.py normally ships ncx under the same executable name.
-ct_runtime_strata_tag: v0.2.44
-ct_runtime_strata_revision: 464a7bde8c67caf98a65a971fa8bc9856720941c
-ct_runtime_strata_engine_version: "0.1.96"
+ct_runtime_strata_tag: v0.2.46
+ct_runtime_strata_revision: d339af10f7739b49ffcf49349250d7aef39a45a3
+ct_runtime_strata_engine_version: "0.1.98"
 ct_runtime_strata_profiles:
   nemochonk:
     format: safetensors

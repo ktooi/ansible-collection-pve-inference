@@ -214,6 +214,8 @@ class ChonkTests(unittest.TestCase):
         self.assertIn("--draft " + str(self.model / "mtp.gguf"), unit)
         self.assertIn("--ctx 524288 --n-parallel 1", unit)
         self.assertIn("LLAMA_ARG_ALIAS=nemochonk-nano", unit)
+        self.assertNotIn("CHONK_PREFILL_TIER", unit)
+        self.assertNotIn("--disk-stream", unit)
         self.assertNotIn("fixture-private-key", unit)
         self.assertEqual((self.root / "opt/api-key").stat().st_mode & 0o777, 0o640)
         self.calls.clear()
@@ -234,7 +236,7 @@ class ChonkTests(unittest.TestCase):
         port = self.second_endpoint()
         workers = [
             dict(name="a", model_ref="nemochonk-nano", gpu_index=2),
-            dict(name="b", model_ref="nemochonk-nano", gpu_index=3, port=port),
+            dict(name="b", model_ref="nemochonk-nano", gpu_index=3, port=port, nvme_prefill_cache_mib=8192),
         ]
         self.values.update(ct_runtime_chonkcpp_instances=workers,
                            ct_runtime_chonkcpp_models={"nemochonk-nano": {"model": self.values["ct_runtime_chonkcpp_model"]}},
@@ -248,6 +250,9 @@ class ChonkTests(unittest.TestCase):
             name = "chonkcpp@" + worker["name"]
             unit = (self.root / (name + ".service")).read_text()
             self.assertIn("--gpu-index " + str(worker["gpu_index"]), unit)
+            sparse = worker["name"] == "b"
+            self.assertEqual("CHONK_PREFILL_TIER_SPARSE=1" in unit, sparse)
+            self.assertEqual("--disk-stream --nvme-direct-decode on --moe-cache-host-mib 8192" in unit, sparse)
             self.assertIn("model-storage-" + worker["name"] + ".json", unit)
             timer = (self.root / (name + "-watchdog.service")).read_text()
             self.assertIn(name + ".service 127.0.0.1 " + str(worker.get("port", self.values["ct_runtime_chonkcpp_port"])), timer)
@@ -312,6 +317,11 @@ class ChonkTests(unittest.TestCase):
         self.assertFalse(config.exists())
 
     def test_conflicting_workers_are_rejected_before_download(self):
+        self.values["ct_runtime_chonkcpp_nvme_prefill_cache_mib"] = True
+        self.assertIn("nvme_prefill_cache_mib must", self.play(False))
+        self.values.update(ct_runtime_chonkcpp_nvme_prefill_cache_mib=4096, ct_runtime_chonkcpp_nfs_src="nas:/models")
+        self.assertIn("only with local NVMe", self.play(False))
+        self.values.update(ct_runtime_chonkcpp_nvme_prefill_cache_mib=0, ct_runtime_chonkcpp_nfs_src="")
         workers = [dict(name="a", model_ref="nano"), dict(name="b", model_ref="nano", port=8132)]
         self.values.update(ct_runtime_chonkcpp_instances=workers,
                            ct_runtime_chonkcpp_models={"nano": {"model": self.values["ct_runtime_chonkcpp_model"]}})
@@ -460,6 +470,15 @@ class ChonkTests(unittest.TestCase):
         limit.write_text(str(4 * 1024**3))
         with self.assertRaisesRegex(SystemExit, "CT memory.max"):
             PROBE["check_limits"](files, limit, workers=2, meminfo=info)
+
+    def test_nvme_rejects_undeclared_network_mount(self):
+        mount = Path("/proc")
+        if not mount.is_mount() or mount.stat().st_dev == Path("/").stat().st_dev:
+            self.skipTest("requires a separate test mount")
+        with patch.dict(os.environ, CHONK_PREFILL_TIER_SPARSE="1"), patch.object(
+                subprocess, "check_output", return_value="nfs4\n"):
+            with self.assertRaisesRegex(SystemExit, "NVMe prefill requires local storage"):
+                PROBE["verify_storage"](mount, mount)
 
     def test_storage_guards(self):
         f = self.values["ct_runtime_chonkcpp_model"]

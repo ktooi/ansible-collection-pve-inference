@@ -1,5 +1,6 @@
 ---
 
+ct_runtime_ollama_client_host: "{{ '127.0.0.1' if ct_runtime_ollama_bind_host == '0.0.0.0' else ct_runtime_ollama_bind_host }}:{{ ct_runtime_ollama_port }}"
 ct_runtime_ollama_supervision:
   profile: ollama
   service: "{{ ct_runtime_ollama_service_name }}"

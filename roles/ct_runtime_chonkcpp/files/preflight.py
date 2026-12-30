@@ -53,6 +53,11 @@ def verify_storage(mount, directory, nfs_src="", read_only=True):
             break
         if path.is_mount() or (path.exists() and not path.is_dir()):
             sys.exit(f"Unexpected nested mount or non-directory at {path}.")
+    # An unmanaged bind mount can still point at NFS. Check at deployment and on each start.
+    if os.environ.get("CHONK_PREFILL_TIER_SPARSE") == "1":
+        fstype = subprocess.check_output(["findmnt", "-nro", "FSTYPE", "--target", str(mount)], text=True).strip()
+        if fstype in ("nfs", "nfs4", "cifs", "smb3"):
+            sys.exit(f"NVMe prefill requires local storage. Found {fstype} at {mount}.")
     if nfs_src:
         result = subprocess.run(
             ["findmnt", "--json", "--target", str(directory if directory.exists() else mount),

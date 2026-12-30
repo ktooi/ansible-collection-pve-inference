@@ -2,6 +2,16 @@
 - name: Load OS/distribution specific variables
   ansible.builtin.import_tasks: variables.yml
 
+- name: Validate SGLang parser and speculative decoding settings
+  ansible.builtin.assert:
+    that:
+      - ct_runtime_sglang_enable_mtp is boolean
+      - not ct_runtime_sglang_enable_mtp or (ct_runtime_sglang_mtp_num_draft_tokens is integer and ct_runtime_sglang_mtp_num_draft_tokens >= 2)
+      - ct_runtime_sglang_tokenizer_path is string and ct_runtime_sglang_tokenizer_path is match('^[A-Za-z0-9_./-]*\Z')
+      - ct_runtime_sglang_reasoning_parser is string and ct_runtime_sglang_reasoning_parser is match('^[A-Za-z0-9_.-]*\Z')
+      - ct_runtime_sglang_tool_call_parser is string and ct_runtime_sglang_tool_call_parser is match('^[A-Za-z0-9_.-]*\Z')
+    fail_msg: Use parser identifiers, a plain tokenizer path or ID and at least two verification tokens for MTP.
+
 - name: Validate shared runtime supervision
   ansible.builtin.include_role:
     name: ktooi.pve_inference.ct_runtime_supervision
@@ -20,6 +30,7 @@
   ansible.builtin.pip:
     name: "{{ ('sglang==' ~ ct_runtime_sglang_version) if ct_runtime_sglang_version | length > 0 else 'sglang' }}"
     virtualenv: "{{ ct_runtime_sglang_venv }}"
+  notify: Restart sglang
 
 - name: Render SGLang environment file
   ansible.builtin.template:

@@ -7,6 +7,15 @@
       - ct_runtime_sdcpp_repository is not search('[\x00-\x1f\x7f]')
       - ct_runtime_sdcpp_cuda is boolean
       - ct_runtime_sdcpp_auto_fit is boolean
+      - ct_runtime_sdcpp_eager_load is boolean
+      - >-
+        ct_runtime_sdcpp_max_generation_pixels is none or
+        (ct_runtime_sdcpp_max_generation_pixels is integer and
+         4096 <= ct_runtime_sdcpp_max_generation_pixels <= 67108864)
+      - >-
+        ct_runtime_sdcpp_weight_residency_ttl is none or
+        (ct_runtime_sdcpp_weight_residency_ttl is integer and
+         -1 <= ct_runtime_sdcpp_weight_residency_ttl <= 2147483647)
       - ct_runtime_sdcpp_force_rebuild is boolean
       - ct_runtime_sdcpp_check_ready is boolean
       - ct_runtime_sdcpp_private_tmp is boolean
@@ -18,7 +27,11 @@
       - ct_runtime_sdcpp_artifacts is sequence and ct_runtime_sdcpp_artifacts is not string
       - ct_runtime_sdcpp_cuda_packages is sequence and ct_runtime_sdcpp_cuda_packages is not string
       - ct_runtime_sdcpp_supplementary_groups is sequence and ct_runtime_sdcpp_supplementary_groups is not string
-    fail_msg: Use a full lowercase commit SHA, booleans for feature switches including private_tmp, mappings for component/environment/build settings, and argument/artifact lists.
+    fail_msg: >-
+      Use a full lowercase commit SHA, booleans for feature switches including private_tmp,
+      mappings for component/environment/build settings, and argument/artifact lists.
+      Optional max_generation_pixels must be 4096 through 67108864 and
+      weight_residency_ttl must be -1 through 2147483647 seconds.
 
 - name: Validate sd.cpp artifact checksums and destinations before build work
   ansible.builtin.set_fact:
@@ -81,7 +94,7 @@
 - name: Keep managed options out of extra arguments
   ansible.builtin.assert:
     that:
-      - item is not match('^(--listen-ip|--listen-port|--backend|--split-mode|--max-vram|--auto-fit|--list-devices|--version|--help|-l|-h|-m|--qwen2vl|--qwen2vl_vision|--tae)(=|$)')
+      - item is not match('^(--listen-ip|--listen-port|--backend|--split-mode|--max-vram|--auto-fit|--eager-load|--max-generation-pixels|--weight-residency-ttl|--list-devices|--version|--help|-l|-h|-m|--qwen2vl|--qwen2vl_vision|--tae)(=|$)')
       - item.split('=')[0] not in ct_runtime_sdcpp_component_flags.values()
     fail_msg: Use the dedicated variables for managed options; extra_args cannot replace the listener or turn the server into an information command.
   loop: "{{ ct_runtime_sdcpp_extra_args }}"
@@ -114,6 +127,11 @@
           '--backend', ct_runtime_sdcpp_backend,
           '--split-mode', ct_runtime_sdcpp_split_mode,
           '--auto-fit', 'on' if ct_runtime_sdcpp_auto_fit else 'off']
+          + (['--eager-load'] if ct_runtime_sdcpp_eager_load else [])
+          + (['--max-generation-pixels', ct_runtime_sdcpp_max_generation_pixels | string]
+             if ct_runtime_sdcpp_max_generation_pixels is not none else [])
+          + (['--weight-residency-ttl', ct_runtime_sdcpp_weight_residency_ttl | string]
+             if ct_runtime_sdcpp_weight_residency_ttl is not none else [])
           + (['--max-vram', ct_runtime_sdcpp_max_vram] if ct_runtime_sdcpp_max_vram | length > 0 else []) }}
     cacheable: false
   no_log: true

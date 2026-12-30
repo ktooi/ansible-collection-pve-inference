@@ -8,7 +8,8 @@ from ansible.errors import AnsibleFilterError
 
 
 FAMILIES = ("nemochonk", "qwen4-moe", "deepseek-moe", "glm-loop", "mixtral", "generic")
-OPTIONS = {"gpu_index", "port", "bind_host", "context", "parallel", "ubatch", "cache_mib", "vram_tier"}
+OPTIONS = {"gpu_index", "port", "bind_host", "context", "parallel", "ubatch", "cache_mib", "vram_tier",
+           "nvme_prefill_cache_mib"}
 MODEL_KEYS = {"model", "model_dir", "model_family", "mirror_url", "draft", "shards", "host_table"}
 
 
@@ -56,6 +57,7 @@ def files_for(source, verify, family):
 
 def chonkcpp_plan(instances, models, defaults, mount, download, verify):
     require(isinstance(models, Mapping), "models must be a mapping.")
+    defaults = {"nvme_prefill_cache_mib": 0, **defaults}
     legacy = instances is None
     if legacy:
         require(not models, "Set instances to select entries in models.")
@@ -86,6 +88,8 @@ def chonkcpp_plan(instances, models, defaults, mount, download, verify):
         alias = spec.get("served_model_name", ref)
         require(match(alias, r"[A-Za-z0-9][A-Za-z0-9_.-]*"), f"{name}: invalid served_model_name.")
         opts = {key: spec.get(key, defaults[key]) for key in OPTIONS}
+        require(number(opts["nvme_prefill_cache_mib"], 0, 2147483647),
+                f"{name}: nvme_prefill_cache_mib must be a non-negative integer in MiB.")
         try:
             require(isinstance(opts["bind_host"], str), f"{name}: expected an IPv4 bind_host.")
             host = str(IPv4Address(opts["bind_host"]))

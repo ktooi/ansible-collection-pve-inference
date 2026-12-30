@@ -1,7 +1,7 @@
 ---
 ct_runtime_chonkcpp_packages: [acl, sudo, python3, ca-certificates, tar, gzip, util-linux, libgomp1, libstdc++6]
-ct_runtime_chonkcpp_bundle: chonk-v2.4.2-linux-x64-cuda
-ct_runtime_chonkcpp_archive_sha256: 3ed3ad8222a93c0b13077067c04896c582f273082c4a28708184c351de9472a1
+ct_runtime_chonkcpp_bundle: chonk-v2.6.0-linux-x64-cuda
+ct_runtime_chonkcpp_archive_sha256: d57533a244c6018d42af5efe951016b89f51e6132f97517820388285a8361702
 ct_runtime_chonkcpp_release: "{{ ct_runtime_chonkcpp_install_dir }}/{{ ct_runtime_chonkcpp_bundle }}"
 ct_runtime_chonkcpp_library_path: "{{ ct_runtime_chonkcpp_release }}/bin:{{ ct_runtime_chonkcpp_driver_library_path }}"
 ct_runtime_chonkcpp_base:
@@ -14,6 +14,7 @@ ct_runtime_chonkcpp_base:
   parallel: "{{ ct_runtime_chonkcpp_parallel }}"
   ubatch: "{{ ct_runtime_chonkcpp_ubatch }}"
   cache_mib: "{{ ct_runtime_chonkcpp_cache_mib }}"
+  nvme_prefill_cache_mib: "{{ ct_runtime_chonkcpp_nvme_prefill_cache_mib }}"
   bind_host: "{{ ct_runtime_chonkcpp_bind_host }}"
   port: "{{ ct_runtime_chonkcpp_port }}"
   source: >-
@@ -30,6 +31,9 @@ ct_runtime_chonkcpp_argv: >-
       '--ctx', chonk_worker.context | string, '--n-parallel', chonk_worker.parallel | string,
       '--ubatch', chonk_worker.ubatch | string, '--cache-mib', chonk_worker.cache_mib | string,
       '--host', chonk_worker.bind_host, '--port', chonk_worker.port | string, '--jinja']
+      + (['--force-cmoe', '--disk-stream', '--nvme-direct-decode', 'on',
+          '--moe-cache-host-mib', chonk_worker.nvme_prefill_cache_mib | string]
+         if chonk_worker.nvme_prefill_cache_mib else [])
       + (['--draft', chonk_worker.source.directory ~ '/' ~ chonk_worker.source.draft.name] if chonk_worker.source.draft else []) }}
 ct_runtime_chonkcpp_supervision:
   profile: chonkcpp

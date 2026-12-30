@@ -89,6 +89,8 @@
       become_user: "{{ ct_runtime_chonkcpp_user if ct_runtime_chonkcpp_nfs_src else 'root' }}"
       changed_when: false
       register: ct_runtime_chonkcpp_storage
+      environment:
+        CHONK_PREFILL_TIER_SPARSE: "{{ '1' if ct_runtime_chonkcpp_plan.workers | selectattr('nvme_prefill_cache_mib') | list else '0' }}"
 
     - name: Record missing or damaged files by model
       ansible.builtin.set_fact:

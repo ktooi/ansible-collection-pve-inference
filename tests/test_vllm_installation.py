@@ -89,6 +89,37 @@ class VllmInstallationTests(unittest.TestCase):
             {'name': ['torch==2.13.0'], 'state': 'forcereinstall'},
         ])
 
+    def test_release_defaults_and_explicit_overrides(self):
+        source = yaml.safe_load((ROLE / 'tasks/main.yml').read_text())
+        task = next(t for t in source if t['name'] == 'Install vLLM and optional modality dependencies together')
+        task['ansible.legacy.fixture_vllm_pip'] = task.pop('ansible.builtin.pip')
+        for overrides, expected in [
+            ({}, ['vllm==0.36.0']),
+            ({'ct_runtime_vllm_backend': 'omni'}, ['vllm==0.34.0', 'vllm-omni==0.34.0']),
+            ({'ct_runtime_vllm_backend': 'omni', 'ct_runtime_vllm_version': '0.32.0'},
+             ['vllm==0.32.0', 'vllm-omni==0.32.0']),
+            ({'ct_runtime_vllm_pip_state': 'latest'}, ['vllm']),
+        ]:
+            with self.subTest(overrides=overrides):
+                status, output, records = self.run_tasks([task], overrides)
+                self.assertEqual(status, 0, output)
+                self.assertEqual(records[0]['name'], expected)
+
+    def test_core_only_settings_are_checked_before_deployment(self):
+        source = yaml.safe_load((ROLE / 'tasks/main.yml').read_text())
+        task = next(t for t in source if t['name'] == 'Validate vLLM installation settings')
+        for overrides, valid in [
+            ({'ct_runtime_vllm_tokenizer': '/models/tokenizer', 'ct_runtime_vllm_kv_cache_memory_bytes': 4294967296}, True),
+            ({'ct_runtime_vllm_backend': 'omni', 'ct_runtime_vllm_kv_cache_memory_bytes': 4096}, False),
+            ({'ct_runtime_vllm_kv_cache_memory_bytes': 0}, False),
+            ({'ct_runtime_vllm_tokenizer': 'unsafe; echo'}, False),
+        ]:
+            with self.subTest(overrides=overrides):
+                status, output, _ = self.run_tasks([task], overrides)
+                self.assertEqual(status == 0, valid, output)
+                if not valid:
+                    self.assertIn('Only core supports', output)
+
     def test_version_pin_preflight_does_not_require_torch_backend_hint(self):
         source = yaml.safe_load((ROLE / 'tasks/main.yml').read_text())
         names = {

@@ -17,6 +17,12 @@ WorkingDirectory={{ ct_runtime_chonkcpp_home }}
 Environment="CUDA_DEVICE_ORDER=PCI_BUS_ID"
 Environment="LD_LIBRARY_PATH={{ ct_runtime_chonkcpp_library_path }}"
 Environment="LLAMA_ARG_ALIAS={{ chonk_worker.alias }}"
+{% if chonk_worker.nvme_prefill_cache_mib %}
+Environment="CHONK_HOST_RESERVATIONS=1"
+Environment="CHONK_TIER_ENGINE=1"
+Environment="CHONK_PREFILL_TIER=1"
+Environment="CHONK_PREFILL_TIER_SPARSE=1"
+{% endif %}
 {% if chonk_worker.source.host_table %}
 Environment="CHONK_QWEN4_HOST_PLE=1"
 Environment="LLAMA_ARG_SHARD={{ chonk_worker.source.directory }}/{{ chonk_worker.source.host_table.name }}"

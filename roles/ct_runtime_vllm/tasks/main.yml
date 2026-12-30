@@ -21,10 +21,20 @@
   ansible.builtin.assert:
     that:
       - ct_runtime_vllm_backend in ['core', 'omni']
+      - >-
+        ct_runtime_vllm_tokenizer == '' or
+        (ct_runtime_vllm_backend == 'core' and ct_runtime_vllm_tokenizer is string and
+         ct_runtime_vllm_tokenizer is match('^[A-Za-z0-9_./][A-Za-z0-9_./-]*\Z'))
+      - >-
+        ct_runtime_vllm_kv_cache_memory_bytes is none or
+        (ct_runtime_vllm_backend == 'core' and ct_runtime_vllm_kv_cache_memory_bytes is integer
+         and ct_runtime_vllm_kv_cache_memory_bytes > 0)
       - ct_runtime_vllm_pip_state in ['present', 'latest']
       - ct_runtime_vllm_additional_packages is sequence
       - ct_runtime_vllm_additional_packages is not string
-    fail_msg: "Select backend core/omni and pip_state present/latest; additional_packages must be a list."
+    fail_msg: >-
+      Check backend, pip_state and package list. Only core supports a separate
+      tokenizer (plain path or ID) and an explicit KV cache size (positive byte count).
 
 - name: Validate LoRA settings before runtime deployment
   ansible.builtin.import_tasks: lora_settings.yml
@@ -375,7 +385,7 @@
         'count'
         if (
           (ct_runtime_vllm_torch_cuda_probe_mode | default('strict')) == 'strict'
-          and ((ct_runtime_vllm_torch_backend | default('') | length > 0) or (ct_runtime_vllm_version | length > 0))
+          and ((ct_runtime_vllm_torch_backend | default('') | length > 0) or (ct_runtime_vllm_version not in ['', ct_runtime_vllm_release]))
         )
         else (ct_runtime_vllm_torch_cuda_probe_mode | default('strict'))
       }}
@@ -388,14 +398,14 @@
   ansible.builtin.debug:
     msg: >-
       ct_runtime_vllm_torch_backend='{{ ct_runtime_vllm_torch_backend | default('') }}' or
-      ct_runtime_vllm_version='{{ ct_runtime_vllm_version }}' is set, so torch preflight mode is
+      a custom version '{{ ct_runtime_vllm_version }}' is set, so torch preflight mode is
       relaxed from strict to count. This checks device enumeration only. Runtime CUDA initialization is validated
       by vLLM process startup.
   when:
     - ct_runtime_vllm_device == "cuda"
     - ct_runtime_vllm_require_torch_cuda_available
     - (ct_runtime_vllm_torch_cuda_probe_mode | default('strict')) == 'strict'
-    - (ct_runtime_vllm_torch_backend | default('') | length > 0) or (ct_runtime_vllm_version | length > 0)
+    - (ct_runtime_vllm_torch_backend | default('') | length > 0) or (ct_runtime_vllm_version not in ['', ct_runtime_vllm_release])
 
 # Purpose: Check whether /usr/local/cuda exists in CT を行い、vLLM ランタイムの前提条件・設定整合性を段階的に満たす。
 - name: Check whether /usr/local/cuda exists in CT

@@ -93,6 +93,12 @@
            ct_runtime_chonkcpp_models, ct_runtime_chonkcpp_base, ct_runtime_chonkcpp_model_mount,
            ct_runtime_chonkcpp_download_models, ct_runtime_chonkcpp_verify_model_hash) }}
 
+- name: Keep NVMe direct I/O off declared NFS exports
+  ansible.builtin.assert:
+    that: not (ct_runtime_chonkcpp_plan.workers | selectattr('nvme_prefill_cache_mib') | list)
+    fail_msg: Use nvme_prefill_cache_mib only with local NVMe storage. Leave it at 0 on NFS.
+  when: ct_runtime_chonkcpp_nfs_src | length > 0
+
 - name: Validate routing before staging models or changing services
   ansible.builtin.include_tasks: routing.yml
   vars:

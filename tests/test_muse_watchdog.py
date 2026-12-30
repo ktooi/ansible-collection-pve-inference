@@ -63,6 +63,7 @@ class WatchdogTests(unittest.TestCase):
     def test_shared_health_profiles(self):
         for profile, endpoint, good, bad in [
             ('chonkcpp', '/health', b'{"status":"ok"}', b'{"status":"loading"}'),
+            ('sdcpp', '/sdcpp/v1/models/status', b'{"state":"configured"}', b'{"state":"empty"}'),
             ('sdcpp', '/sdcpp/v1/models/status', b'{"state":"ready"}', b'{"state":"loading"}'),
             ('ollama', '/api/version', b'{"version":"1.0"}', b'{}'),
             ('vllm', '/health', b'', None),
