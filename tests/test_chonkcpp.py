@@ -353,9 +353,12 @@ class ChonkTests(unittest.TestCase):
         self.fork_archive()
         self.values["ct_runtime_chonkcpp_shared_experts"] = "memfd"
         self.shared_stats = dict(mode="memfd", workers=1, expert_bytes=10, registered_bytes=4096,
-                                 groups=2, groups_in_graph=2)
+                                 groups=2, groups_in_graph=2, memfd_scheduler_bytes=0)
         self.play()
         self.assertIn("--shared-experts memfd", self.unit.read_text())
+        self.shared_stats.pop("memfd_scheduler_bytes")
+        self.assertIn("Check the pinned fork revision", self.play(False))
+        self.shared_stats["memfd_scheduler_bytes"] = 8192
         self.shared_stats["groups_in_graph"] = 1
         self.assertIn("Check the pinned fork revision", self.play(False))
 

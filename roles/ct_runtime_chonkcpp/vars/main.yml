@@ -2,7 +2,7 @@
 ct_runtime_chonkcpp_packages: [acl, sudo, python3, ca-certificates, tar, gzip, util-linux, libgomp1, libstdc++6]
 ct_runtime_chonkcpp_bundle: chonk-v2.4.2-linux-x64-cuda
 ct_runtime_chonkcpp_archive_sha256: 3ed3ad8222a93c0b13077067c04896c582f273082c4a28708184c351de9472a1
-ct_runtime_chonkcpp_fork_revision: 9d234619d4cae78705152bd8298ff708a11abd0e
+ct_runtime_chonkcpp_fork_revision: f8e1bfa54ef469fc21d2aca0bca0c38229b3c24c
 ct_runtime_chonkcpp_fork_bundle: "chonk-{{ ct_runtime_chonkcpp_fork_revision }}-linux-x64-cuda"
 ct_runtime_chonkcpp_release: >-
   {{ ct_runtime_chonkcpp_install_dir ~ '/' ~

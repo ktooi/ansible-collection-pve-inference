@@ -344,7 +344,11 @@ For NFS, use one coherent mount. Never overwrite or truncate a live GGUF.
   Use a dedicated service UID and the same network namespace. Peers can
   write the shared copy, so keep untrusted code under a different UID.
   Every replica must register the entire arena with CUDA and report
-  in-graph support for every MoE group. Check the PSS of
+  in-graph support for every MoE group. Rebuild the fork archive at the
+  pinned revision and update its SHA-256 before deploying. Readiness requires
+  the cumulative `shared_experts.memfd_scheduler_bytes` in `/chonk_stats`.
+  This tracks generic prefill scheduler uploads from shared memory, including
+  padding. Zero is valid when other paths handle all uploads. Check the PSS of
   `/memfd:chonk-experts (deleted)` in each server's smaps. This mode has
   no automatic fallback. It does not need a large /dev/shm mount.
 - The RAM estimate counts the target GGUF set once per shared `model_ref`

@@ -56,6 +56,9 @@
               - chonk_shared.mode == 'pageable' or chonk_shared.registered_bytes >= chonk_shared.expert_bytes
               - chonk_shared.mode != 'memfd' or
                 (chonk_shared.groups > 0 and chonk_shared.groups_in_graph == chonk_shared.groups)
+              - chonk_shared.mode != 'memfd' or
+                (chonk_shared.memfd_scheduler_bytes is defined and
+                 chonk_shared.memfd_scheduler_bytes is integer and chonk_shared.memfd_scheduler_bytes >= 0)
               - chonk_shared.workers == -1 or chonk_shared.workers >= chonk_worker.shared_ordinal
             success_msg: >-
               {{ chonk_worker.name }} mapped {{ chonk_shared.expert_bytes }} bytes ({{ chonk_shared.mode }}).
