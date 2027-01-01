@@ -84,6 +84,8 @@
           - "{{ ct_runtime_chonkcpp_download_models | to_json }}"
           - "{{ ct_runtime_chonkcpp_verify_model_hash | to_json }}"
           - "{{ ct_runtime_chonkcpp_nfs_read_only | to_json }}"
+          - "{{ ct_runtime_chonkcpp_plan.workers | map(attribute='shared_experts') | list | to_json }}"
+          - "{{ ct_runtime_chonkcpp_shared_worker_ram_gib }}"
         stdin: "{{ lookup('ansible.builtin.file', 'preflight.py') }}"
       become: true
       become_user: "{{ ct_runtime_chonkcpp_user if ct_runtime_chonkcpp_nfs_src else 'root' }}"
@@ -133,6 +135,21 @@
       loop_control:
         loop_var: chonk_worker
         label: "{{ chonk_worker.name }}"
+
+    - name: Verify that memfd replicas share one physical backing per model
+      vars:
+        replicas: "{{ ct_runtime_chonkcpp_plan.workers | selectattr('shared_experts', 'equalto', 'memfd') | list }}"
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -I
+          - "-"
+          - "{{ dict(replicas | map(attribute='service') | zip(replicas | map(attribute='source.ref'))) | to_json }}"
+        stdin: "{{ lookup('ansible.builtin.file', 'check_replicas.py') }}"
+      become: true
+      become_user: "{{ ct_runtime_chonkcpp_user }}"
+      changed_when: false
+      when: replicas | length > 0
 
     - name: Remove the unused managed key when API authentication is disabled
       ansible.builtin.file:

@@ -1,0 +1,36 @@
+---
+# Pass the companion -e @/absolute/path/to/fork.json from build-fork.sh.
+# Use one dedicated CT account for these mutually trusted replicas.
+ct_runtime_chonkcpp_shared_experts: memfd
+ct_runtime_chonkcpp_download_models: false
+ct_runtime_chonkcpp_verify_model_hash: true
+ct_runtime_chonkcpp_model_family: nemochonk
+ct_runtime_chonkcpp_context: 524288
+ct_runtime_chonkcpp_parallel: 1
+ct_runtime_chonkcpp_ubatch: 512
+ct_runtime_chonkcpp_vram_tier: 24GB
+ct_runtime_chonkcpp_cache_mib: 0
+ct_runtime_chonkcpp_bind_host: 127.0.0.1
+ct_runtime_chonkcpp_test_generation: false
+ct_runtime_chonkcpp_models:
+  nemochonk-nano:
+    model: "{{ ct_runtime_chonkcpp_model }}"
+    model_dir: "{{ ct_runtime_chonkcpp_model_mount }}/huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF"
+ct_runtime_chonkcpp_instances:
+  - {name: nano-gpu0, model_ref: nemochonk-nano, gpu_index: 0, port: 8331}
+  - {name: nano-gpu1, model_ref: nemochonk-nano, gpu_index: 1, port: 8332}
+  - {name: nano-gpu2, model_ref: nemochonk-nano, gpu_index: 2, port: 8333}
+  - {name: nano-gpu3, model_ref: nemochonk-nano, gpu_index: 3, port: 8334}
+ct_runtime_supervision:
+  gpu_check_enabled: true
+  watchdog_enabled: true
+ct_runtime_chonkcpp_load_balancer:
+  enabled: true
+  bind_host: "{{ chonkcpp_frontend_host | default('127.0.0.1') }}"
+  port: 8320
+  strategy: sticky_least_connections
+  affinity_header: X-OpenCode-Session-Id
+  affinity_fallback_headers: [X-Session-Id, X-Session-Affinity, X-OpenCode-Session]
+  session_ttl: 3600
+  expose_worker: true
+  health_check: {path: /health, interval: 5, failures: 2, timeout: 3}

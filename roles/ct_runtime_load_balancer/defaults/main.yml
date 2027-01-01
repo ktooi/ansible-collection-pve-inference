@@ -9,6 +9,10 @@ ct_runtime_load_balancer_defaults:
   port: 8320
   strategy: consistent_hash
   affinity_header: X-OpenCode-Session-Id
+  affinity_fallback_headers: []
+  session_ttl: 3600
+  max_sessions_per_model: 4096
+  expose_worker: false
   fallback_strategy: least_connections
   max_request_mib: 32
   read_timeout: 1800

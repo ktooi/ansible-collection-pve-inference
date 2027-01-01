@@ -8,7 +8,8 @@ from ansible.errors import AnsibleFilterError
 
 
 FAMILIES = ("nemochonk", "qwen4-moe", "deepseek-moe", "glm-loop", "mixtral", "generic")
-OPTIONS = {"gpu_index", "port", "bind_host", "context", "parallel", "ubatch", "cache_mib", "vram_tier"}
+OPTIONS = {"gpu_index", "port", "bind_host", "context", "parallel", "ubatch", "cache_mib", "vram_tier",
+           "shared_experts"}
 MODEL_KEYS = {"model", "model_dir", "model_family", "mirror_url", "draft", "shards", "host_table"}
 
 
@@ -66,6 +67,7 @@ def chonkcpp_plan(instances, models, defaults, mount, download, verify):
         require(match(ref, r"[A-Za-z0-9][A-Za-z0-9_.-]*") and isinstance(model, Mapping)
                 and not set(model) - MODEL_KEYS, "Invalid model reference or model fields.")
 
+    defaults = {"shared_experts": "off", **defaults}
     workers, sources, aliases, names, paths = [], {}, {}, set(), set()
     for spec in instances:
         require(isinstance(spec, Mapping) and not set(spec) - OPTIONS - {
@@ -98,6 +100,11 @@ def chonkcpp_plan(instances, models, defaults, mount, download, verify):
                 f"{name}: invalid GPU, port, VRAM tier, context, slots or cache settings.")
         for key in ("gpu_index", "port"):
             require(all(w[key] != opts[key] for w in workers), f"{name}: duplicate {key}.")
+        mode = opts["shared_experts"]
+        require(mode in ("off", "memfd"), f"{name}: the pinned fork supports only shared_experts: memfd or 'off'.")
+        if mode == "memfd":
+            require(defaults.get("fork") is True, f"{name}: shared experts require the fork archive.")
+            require(verify, f"{name}: shared experts require model hash verification.")
         signature = (ref, family, opts["context"] // opts["parallel"])
         require(aliases.setdefault(alias, signature) == signature,
                 f"{name}: replicas must share model_ref, model_family and context per slot.")
@@ -123,6 +130,7 @@ def chonkcpp_plan(instances, models, defaults, mount, download, verify):
                             manifest="model-storage.json" if legacy else f"model-storage-{name}.json",
                             host="127.0.0.1" if host == "0.0.0.0" else host))
 
+    require(workers, "Enable at least one instance.")
     backends = [dict(name=w["name"], model=w["alias"], host=w["host"], port=w["port"]) for w in workers]
     return dict(workers=workers, sources=list(sources.values()), backends=backends)
 

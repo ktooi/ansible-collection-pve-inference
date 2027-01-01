@@ -25,9 +25,16 @@
         that:
           - router.bind_host is match(address_pattern) and router.bind_host.split('.') | map('int') | max < 256
           - router.port is integer and 1024 <= router.port <= 65535
-          - router.strategy in ['consistent_hash', 'least_connections']
+          - router.strategy in ['consistent_hash', 'least_connections', 'sticky_least_connections']
           - router.fallback_strategy == 'least_connections'
           - router.affinity_header is match('^[A-Za-z][A-Za-z0-9-]{0,126}\Z')
+          - router.affinity_fallback_headers is sequence and router.affinity_fallback_headers is not string
+          - router.affinity_fallback_headers is not mapping and router.affinity_fallback_headers | length <= 8
+          - router.affinity_fallback_headers | reject('string') | list | length == 0
+          - router.affinity_fallback_headers | reject('match', '^[A-Za-z][A-Za-z0-9-]{0,126}\Z') | list | length == 0
+          - router.session_ttl is integer and 1 <= router.session_ttl <= 604800
+          - router.max_sessions_per_model is integer and 1 <= router.max_sessions_per_model <= 100000
+          - router.expose_worker is boolean
           - router.max_request_mib is integer and 1 <= router.max_request_mib <= 256
           - router.read_timeout is integer and router.read_timeout > 0
           - check is mapping and check.keys() | difference(ct_runtime_load_balancer_defaults.health_check.keys()) | length == 0

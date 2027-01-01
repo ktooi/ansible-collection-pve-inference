@@ -5,6 +5,11 @@ ct_runtime_chonkcpp_supplementary_groups: []
 ct_runtime_chonkcpp_home: /var/lib/chonkcpp
 ct_runtime_chonkcpp_install_dir: /opt/chonkcpp
 ct_runtime_chonkcpp_service_name: chonkcpp.service
+# Optional controller-local bundle built from the pinned fork commit.
+ct_runtime_chonkcpp_fork_archive: ""
+ct_runtime_chonkcpp_fork_sha256: ""
+ct_runtime_chonkcpp_shared_experts: "off"
+ct_runtime_chonkcpp_shared_worker_ram_gib: 3
 # A LAN copy must match the pinned Linux x64 CUDA bundle.
 ct_runtime_chonkcpp_archive_url: https://github.com/V3sr/chonk.cpp/releases/download/v2.4.2/chonk-v2.4.2-linux-x64-cuda.tar.gz
 ct_runtime_chonkcpp_driver_library_path: /usr/local/nvidia/lib64:/usr/local/nvidia/lib

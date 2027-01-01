@@ -19,3 +19,22 @@
   until: ct_runtime_load_balancer_health.json.status | default('') == 'ok'
   retries: 20
   delay: 3
+
+- name: Check the authenticated frontend catalog against all configured model IDs
+  vars:
+    address: "{{ ct_runtime_load_balancer_policy.bind_host }}"
+    expected: "{{ ct_runtime_load_balancer_backends | map(attribute='model') | unique(case_sensitive=true) | sort(case_sensitive=true) }}"
+  ansible.builtin.uri:
+    url: "http://{{ '127.0.0.1' if address == '0.0.0.0' else address }}:{{ ct_runtime_load_balancer_policy.port }}/v1/models"
+    headers: "{{ {'Authorization': 'Bearer ' ~ ct_runtime_load_balancer_api_key} if ct_runtime_load_balancer_api_key else {} }}"
+    use_proxy: false
+    use_netrc: false
+    follow_redirects: none
+    timeout: 5
+  no_log: "{{ ct_runtime_load_balancer_api_key | length > 0 }}"
+  register: ct_runtime_load_balancer_catalog
+  until: >-
+    ct_runtime_load_balancer_catalog.status | default(0) == 200 and
+    (ct_runtime_load_balancer_catalog.json.data | default([]) | map(attribute='id') | sort(case_sensitive=true)) == expected
+  retries: 5
+  delay: 2

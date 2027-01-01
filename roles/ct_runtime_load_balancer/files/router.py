@@ -1,12 +1,14 @@
 """Small OpenAI JSON request router with streamed responses and per-model health."""
 
 import asyncio
+from collections import OrderedDict
 from contextlib import suppress
 from dataclasses import dataclass
 import hashlib
 import hmac
 import json
 from pathlib import Path
+import time
 
 import aiohttp
 from aiohttp import web
@@ -32,6 +34,7 @@ class Router:
         self.key = ("Bearer " + api_key).encode() if api_key else None
         self.pools = {}
         self.sequence = 0
+        self.sessions = {}
         for entry in backends:
             worker = Worker(entry["name"], f'http://{entry["host"]}:{entry["port"]}')
             self.pools.setdefault(entry["model"], []).append(worker)
@@ -83,10 +86,32 @@ class Router:
         data = [dict(id=name, object="model", owned_by="local") for name in self.available()]
         return web.json_response(dict(object="list", data=data))
 
-    def choose(self, candidates, session):
+    def session_id(self, headers):
+        for name in (self.policy["affinity_header"], *self.policy.get("affinity_fallback_headers", [])):
+            value = headers.get(name, "").strip()
+            if value:
+                return value
+        return None
+
+    def choose(self, model, candidates, session):
         if session and self.policy["strategy"] == "consistent_hash":
             # Rendezvous hashing keeps assignments stable across reordering and unrelated failures.
             return max(candidates, key=lambda w: hashlib.sha256((session + "\0" + w.name).encode()).digest())
+        if session and self.policy["strategy"] == "sticky_least_connections":
+            # Selection and active++ run on the event loop without yielding.
+            # A busy replica keeps existing sessions. New ones prefer idle replicas.
+            pool = self.sessions.setdefault(model, OrderedDict())
+            now = time.monotonic()
+            while pool and next(iter(pool.values()))[0] <= now:
+                pool.popitem(last=False)
+            key = hashlib.sha256(session.encode()).digest()
+            _, worker = pool.pop(key, (0, None))
+            if worker not in candidates:
+                worker = min(candidates, key=lambda w: (w.active, w.last_used))
+            pool[key] = (now + self.policy["session_ttl"], worker)
+            if len(pool) > self.policy["max_sessions_per_model"]:
+                pool.popitem(last=False)
+            return worker
         return min(candidates, key=lambda w: (w.active, w.last_used))
 
     async def inference(self, request):
@@ -109,7 +134,7 @@ class Router:
         if not candidates:
             return error(503, "No healthy replica for this model")
 
-        worker = self.choose(candidates, request.headers.get(self.policy["affinity_header"]))
+        worker = self.choose(model, candidates, self.session_id(request.headers))
         self.sequence += 1
         worker.last_used = self.sequence
         worker.active += 1
@@ -121,13 +146,18 @@ class Router:
                                         allow_redirects=False) as response:
                 public = {k: response.headers[k] for k in ("Content-Type", "Cache-Control", "Retry-After",
                                                           "X-Request-ID") if k in response.headers}
+                if self.policy.get("expose_worker"):
+                    public["X-Inference-Worker"] = worker.name
                 output = web.StreamResponse(status=response.status, headers=public)
                 await output.prepare(request)
                 async for chunk in response.content.iter_any():
                     await output.write(chunk)
                 await output.write_eof()
                 return output
-        except (aiohttp.ClientError, asyncio.TimeoutError):
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            if isinstance(exc, aiohttp.ClientConnectorError):
+                # Exclude a refused listener until its next successful probe.
+                worker.healthy = False
             if output is not None and output.prepared:
                 # Abort a broken stream without synthesizing a successful end marker.
                 if request.transport:

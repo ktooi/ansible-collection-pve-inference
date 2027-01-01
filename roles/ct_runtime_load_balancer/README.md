@@ -44,8 +44,12 @@ and distribution package remain installed.
 |---|---|---|
 | `enabled` | false | Manage an active listener. |
 | `bind_host`, `port` | `127.0.0.1`, 8320 | Local IPv4 listener. |
-| `strategy` | `consistent_hash` | Rendezvous hashing by session across healthy workers of the requested model. Set `least_connections` to ignore affinity. |
+| `strategy` | `consistent_hash` | Rendezvous hashing by session across healthy workers of the requested model. Use `sticky_least_connections` for load-aware session placement or `least_connections` to ignore affinity. |
 | `affinity_header` | `X-OpenCode-Session-Id` | One case-insensitive header supplied by the client. |
+| `affinity_fallback_headers` | [] | Check these headers in order if the primary value is empty. |
+| `session_ttl` | 3600 | Seconds after the last sticky request starts. |
+| `max_sessions_per_model` | 4096 | Sticky assignments per model. Evict the least recently used first. |
+| `expose_worker` | false | Include the worker name in the response header `X-Inference-Worker` for diagnostics. |
 | `fallback_strategy` | `least_connections` | When the header is missing or empty, select the worker with the fewest in-flight requests. Ties favor the least recently used worker. |
 | `health_check` | `{path: /health, interval: 10, failures: 3, timeout: 5}` | Probe each worker by GET. HTTP 200 enables routing. Consecutive failures remove a worker until the next success. Times are seconds. |
 | `max_request_mib` | 32 | Body limit for uncompressed JSON. The router reads the body to select the pool. |
@@ -61,6 +65,22 @@ accounts outside that group to protect the bearer key.
 Use trusted backend addresses and keep workers on loopback where possible.
 Protect remote access with a TLS proxy and authentication. The router
 does not log request bodies or maintain a session database.
+
+## Load-aware session placement
+
+With `sticky_least_connections`, the first request for a model and session
+selects a healthy worker with the fewest outstanding requests, including
+streams. Ties favor the least recently used worker. Later requests keep that
+worker while healthy, even if busy. A request after a failure can reassign
+the session and the replacement keeps it after recovery. A refused connection
+marks the worker unavailable until a successful probe. The router never retries
+a POST. Use a different ID per conversation and a stable ID for each turn.
+
+Assignments use a digest of the first nonempty header and live in memory.
+Expiry, eviction or a router restart can change placement. Workers do not
+transfer KV state. The [chonk.cpp example](../../examples/chonkcpp/shared-experts.yml)
+checks `X-OpenCode-Session-Id` first so child sessions with distinct IDs
+can spread across replicas even when they share a parent affinity value.
 
 ## API and failover
 

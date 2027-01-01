@@ -34,6 +34,31 @@
           - ct_runtime_chonkcpp_props.json.model_path == chonk_worker.source.directory ~ '/' ~ chonk_worker.source.model.name
         fail_msg: The server reported a different model, slot count or smaller context. Check /props and the service journal.
 
+    - name: Verify mapped experts before admitting the next worker
+      when: chonk_worker.shared_experts != 'off'
+      block:
+        - name: Read shared expert status from the fork
+          ansible.builtin.uri:
+            url: "{{ ct_runtime_chonkcpp_api }}/chonk_stats"
+            timeout: 60
+          register: ct_runtime_chonkcpp_stats
+          no_log: "{{ ct_runtime_chonkcpp_api_key | length > 0 }}"
+
+        - name: Require the full shared allocation and in-graph fills for every group
+          vars:
+            chonk_shared: "{{ ct_runtime_chonkcpp_stats.json.shared_experts | default({}) }}"
+          ansible.builtin.assert:
+            that:
+              - chonk_shared.mode | default('') == 'memfd'
+              - chonk_shared.expert_bytes | default(0) > 0
+              - chonk_shared.registered_bytes | default(0) >= chonk_shared.expert_bytes
+              - chonk_shared.groups | default(0) > 0 and chonk_shared.groups_in_graph | default(0) == chonk_shared.groups
+              - chonk_shared.memfd_scheduler_bytes | default(-1) >= 0
+            success_msg: >-
+              {{ chonk_worker.name }} registered {{ chonk_shared.registered_bytes | default(0) }} bytes.
+              In-graph groups {{ chonk_shared.groups_in_graph | default(0) }}/{{ chonk_shared.groups | default(0) }}.
+            fail_msg: Check the pinned fork revision, registration and in-graph fills via /chonk_stats.
+
     - name: Query the OpenAI model list
       ansible.builtin.uri:
         url: "{{ ct_runtime_chonkcpp_api }}/v1/models"

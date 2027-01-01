@@ -21,7 +21,7 @@
           No CUDA0 after selecting GPU {{ chonk_worker.gpu_index }}.
           Check CT device permissions, cgroups, driver libraries and the CUDA index.
 
-    - name: Validate the actual service arguments with the upstream launcher
+    - name: Validate the actual service arguments with the selected launcher
       ansible.builtin.command:
         argv: "{{ ct_runtime_chonkcpp_argv + ['--dry-run', '--json'] }}"
       changed_when: false

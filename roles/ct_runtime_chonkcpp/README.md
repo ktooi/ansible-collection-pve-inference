@@ -114,7 +114,8 @@ ct_runtime_chonkcpp_load_balancer:
   port: 8320
 ```
 
-- Each active worker requires a unique name, CUDA ordinal and TCP port.
+- Each active worker requires a unique name and TCP port. By default,
+  reserve a distinct CUDA ordinal per worker.
   `model_ref` selects a named model. `served_model_name` defaults to that
   reference. Replicas using the same public ID must share the same reference,
   family and per-slot context. The example above serves `nano`.
@@ -135,7 +136,7 @@ ct_runtime_chonkcpp_load_balancer:
   part two. Supply a matching `draft` mapping to enable speculative decoding
   for that model. The singleton `mtp` switch only applies to singleton mode.
 - Each referenced model is checked and staged once. The space check counts
-  all missing or damaged files plus one reserve. The RAM estimate
+  all missing or damaged files plus one reserve. The default RAM estimate
   counts each worker's files plus 1 GiB, including replicas. The three
   workers in the example need about 148 GiB by this estimate. Budget
   additional memory for runtime overhead.
@@ -236,6 +237,81 @@ All names in the table use the `ct_runtime_chonkcpp_` prefix.
 | `served_model_name`, `api_key` | `nemochonk-nano`, empty | OpenAI model ID and optional bearer token. |
 | `readiness_retries`, `readiness_delay` | 120, 5 | Model load retries and interval in seconds. |
 | `test_generation` | false | Optional chat probe requiring nonempty content. For NemoChonk it sends `chat_template_kwargs.reasoning_effort=low` and allows up to 512 tokens including reasoning. Other families retain the 128-token probe. These settings apply only to this check. |
+
+## Shared host experts (experimental fork)
+
+The [Linux CUDA fork](https://github.com/ktooi/chonk.cpp/blob/8e873c1e9f7c1a8a87aea5ef65d7c2c916e9b9c8/docs/LINUX.md#share-host-experts-across-cuda-replicas)
+can share a pinned host allocation among replicas in the same CT. Each
+worker keeps its own GPU cache, KV cache and request state. The default
+installation still uses the upstream release with sharing off.
+
+Use one dedicated service account and network namespace for mutually
+trusted workers. CUDA registration requires writable shared memory.
+Keep GGUF files immutable and use one model reference per weight set.
+See [ADR-015](../../adr/adr-015-chonkcpp-shared-experts.md).
+
+### Build and deploy
+
+Run the [helper](../../examples/chonkcpp/build-fork.sh) from a checkout of
+this collection on the Ansible controller. It fetches the exact fork and
+llama.cpp revisions. Use a trusted Linux x86-64 builder with Git and Docker.
+Architecture 86 targets RTX 3090. Set `BUILD_JOBS` to change the default of
+two parallel jobs. Set `CHONK_BUILDER=native` only with a compatible local
+CUDA toolchain on the selected builder.
+
+```bash
+out="$HOME/chonk-dist"
+# Optional SSH builder. Omit both exports to compile on the controller.
+export CHONK_BUILD_HOST=user@builder
+export CHONK_BUILD_IDENTITY="$HOME/.ssh/id_ed25519"
+bash examples/chonkcpp/build-fork.sh "$out" 86
+```
+
+The SSH builder retains the archive in its printed working directory.
+The helper verifies the transfer and revision and writes `fork.json` with
+the absolute controller path and SHA-256. Treat the builder and these
+files as trusted. The role verifies the digest again inside the CT.
+
+The [four-worker settings](../../examples/chonkcpp/shared-experts.yml)
+expect a pre-staged, verified Q8_0-MXFP4 GGUF under
+`/mnt/models/huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF`.
+Use the usual mount settings. Each worker has one 524288-token slot.
+Make GPUs 0–3 available. Schedule maintenance because the role replaces
+the managed worker set and may interrupt active sessions.
+
+```bash
+ansible-playbook -i inventory/ playbooks/runtime_chonkcpp.yml --limit ct-chonkcpp \
+  -e @examples/chonkcpp/shared-experts.yml -e "@$out/fork.json"
+```
+
+The router defaults to loopback on port 8320. For LAN access set
+`-e chonkcpp_frontend_host=<CT IPv4>` and restrict network access.
+Keep the existing Vault key settings. Without a configured key the
+endpoint is unauthenticated. Workers listen on loopback ports 8331–8334.
+The role checks the catalog, contexts, slots, in-graph registration
+statistics and live memfd identities. The example sends no generation
+requests. Use `GET /v1/models` to inspect the public catalog.
+
+Use model ID `nemochonk-nano` for Q8. To serve Q8 and Q6 together,
+add `-e @examples/chonkcpp/mixed-experts.yml` **after** the Q8 file.
+This replaces the last two workers with `nemochonk-nano-q6`. Both
+models use the same endpoint. Send a stable, distinct session ID per
+conversation. The example returns `X-Inference-Worker` for observing
+placement. See [routing](../ct_runtime_load_balancer/README.md).
+
+### Capacity and rollback
+
+- `ct_runtime_chonkcpp_shared_experts` and per-worker `shared_experts`
+  accept `memfd` and `"off"`. Use one GPU per process. Sharing requires
+  the fork archive and model hash verification.
+- The RAM estimate includes one target per shared reference and
+  `ct_runtime_chonkcpp_shared_worker_ram_gib` (default 3) per shared
+  worker. Drafts and auxiliary tables are charged per process.
+  Allow additional space for page cache and other services. This check
+  estimates capacity and does not reserve memory.
+- To revert, reapply your previous upstream inventory and worker list
+  without the fork variables. Check RAM first. Four independent private
+  copies can exceed the guest limit. The installations are separate.
 
 ## Verify
 

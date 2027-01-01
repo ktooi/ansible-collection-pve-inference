@@ -97,6 +97,58 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         self.router.policy["affinity_header"] = "X-Session-Affinity"
         self.assertEqual(await self.choose(**{"X-Session-Affinity": "test-session"}), original)
 
+    async def test_session_load_and_failover(self):
+        self.router.policy.update(strategy="sticky_least_connections", expose_worker=True,
+                                  affinity_fallback_headers=["X-Session-Id", "X-Session-Affinity"])
+        parent = {"X-OpenCode-Session-Id": "parent"}
+        result = await self.client.post(CHAT, headers={**self.auth, **parent}, json={"model": "one", "stream": True})
+        self.assertEqual(result.headers["X-Inference-Worker"], "a")
+        self.assertEqual(await self.choose(**{"x-session-id": "parent"}), "a")
+        for name in ("child1", "child2"):
+            self.assertEqual(await self.choose(**{"x-opencode-session-id": name, "x-session-affinity": "parent"}), "b")
+        self.assertEqual(await self.choose("two", **parent), "c")
+        self.finish.set()
+        await result.read()
+        first = self.router.pools["one"][0]
+        first.healthy = False
+        self.assertEqual(await self.choose(**parent), "b")
+        first.healthy = True
+        self.assertEqual(await self.choose(**parent), "b")
+        self.assertEqual(await self.choose(**{"x-session-id": "fresh"}), "a")
+
+    async def test_sticky_lru_and_expiry(self):
+        self.router.policy.update(strategy="sticky_least_connections", max_sessions_per_model=2)
+        async def session(value):
+            return await self.choose(**{"x-opencode-session-id": value})
+
+        self.assertEqual([await session(name) for name in ("1", "2", "1", "3")], ["a", "b", "a", "b"])
+        pool = self.router.sessions["one"]
+        self.assertEqual(len(pool), 2)
+        self.assertEqual(await session("2"), "a")  # 2 was evicted.
+        for key, (_, worker) in pool.items():
+            pool[key] = (0, worker)
+        self.assertEqual(await session("2"), "b")
+        self.assertEqual(len(pool), 1)
+        await self.choose()
+        self.assertEqual(len(pool), 1)
+
+    async def test_four_opencode_sessions_with_common_parent(self):
+        profile = yaml.safe_load((ROLE.parents[1] / "examples/chonkcpp/shared-experts.yml").read_text())
+        policy = {**self.router.policy, **profile["ct_runtime_chonkcpp_load_balancer"]}
+        workers = profile["ct_runtime_chonkcpp_instances"]
+        model = "nemochonk-nano"
+        endpoints = [dict(name=w["name"], host="127.0.0.1", port=w["port"], model=w["model_ref"]) for w in workers]
+        router = type(self.router)(policy, endpoints)
+        for worker in router.pools[model]:
+            worker.healthy = True
+        requests = [{"X-Session-Id": "root", "X-OpenCode-Session-Id": f"child-{i}"} for i in range(4)]
+        for reqs in (requests, reversed(requests)):
+            for header in reqs:
+                worker = router.choose(model, router.pools[model], router.session_id(header))
+                router.sequence += 1
+                worker.last_used = router.sequence
+                self.assertEqual(worker.name, "nano-gpu" + header["X-OpenCode-Session-Id"][-1])
+
     async def test_least_connections_during_unbuffered_stream(self):
         result = await self.client.post(CHAT, headers=self.auth, json={"model": "one", "stream": True})
         self.assertEqual(result.content_type, "text/event-stream")

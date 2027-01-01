@@ -28,22 +28,26 @@ def artifact(name, data):
     return dict(name=name, size=len(data), sha256=hashlib.sha256(data).hexdigest())
 
 
-def bundle():
+def bundle(revision=None):
     files = {
         "bin/llama-server": b"""#!/bin/sh
 [ "$CUDA_DEVICE_ORDER" = PCI_BUS_ID ] || exit 2
 [ "$1" = --list-devices ] && { [ "$CUDA_VISIBLE_DEVICES" = 2 ] || [ "$CUDA_VISIBLE_DEVICES" = 3 ]; } || exit 2
-echo '  CUDA0: fixture'
+echo '  CUDA0: fixture (24000 MiB, 23900 MiB free)'
 """,
         "chonk_launch.py": b"""import sys
 assert '--dry-run' in sys.argv and '--json' in sys.argv
 assert sys.argv[sys.argv.index('--ctx') + 1] == '524288'
 """,
     }
+    prefix = BUNDLE
+    if revision is not None:
+        prefix = "chonk-" + revision + "-linux-x64-cuda"
+        files["REVISION"] = (revision + "\n").encode()
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w:gz") as archive:
         for name, data in files.items():
-            info = tarfile.TarInfo(f"{BUNDLE}/{name}")
+            info = tarfile.TarInfo(f"{prefix}/{name}")
             info.size = len(data)
             info.mode = 0o755
             archive.addfile(info, io.BytesIO(data))
@@ -95,6 +99,8 @@ class ChonkTests(unittest.TestCase):
                     self.reply({"status": "ok"})
                 elif not self.authorized():
                     self.send_error(401)
+                elif self.path == "/chonk_stats":
+                    self.reply(dict(shared_experts=fixture.shared_stats))
                 elif self.path == "/props":
                     self.reply(dict(total_slots=1, model_path=str(fixture.model / fixture.filename),
                                     default_generation_settings=dict(n_ctx=fixture.context)))
@@ -310,6 +316,97 @@ class ChonkTests(unittest.TestCase):
         self.assertIn("stopped pve-inference-lb-chonkcpp.service", self.play())
         self.assertFalse(service.exists())
         self.assertFalse(config.exists())
+
+    def fork_archive(self):
+        revision = yaml.safe_load((ROLE / "vars/main.yml").read_text())["ct_runtime_chonkcpp_fork_revision"]
+        data = bundle(revision)
+        archive = self.root / "fork.tar.gz"
+        archive.write_bytes(data)
+        self.values.update(ct_runtime_chonkcpp_fork_archive=str(archive),
+                           ct_runtime_chonkcpp_fork_sha256=hashlib.sha256(data).hexdigest(),
+                           ct_runtime_chonkcpp_shared_experts="memfd", ct_runtime_chonkcpp_test_generation=False)
+        self.shared_stats = dict(mode="memfd", expert_bytes=10, registered_bytes=4096,
+                                 groups=2, groups_in_graph=2, memfd_scheduler_bytes=0)
+        # Synthetic cgroup, real shared Linux mapping. The checker inspects its own /proc entry.
+        checker = self.root / "collections/ansible_collections/ktooi/pve_inference/roles/ct_runtime_chonkcpp/files/check_replicas.py"
+        checker.write_text(checker.read_text().replace('if __name__ == "__main__":', """
+import mmap, os
+fd = os.memfd_create("chonk-experts")
+os.ftruncate(fd, 4096)
+mapping = mmap.mmap(fd, 4096)
+def unit_pids(service):
+    return [os.getpid()]
+
+if __name__ == "__main__":"""))
+        return revision
+
+    def test_fork_replicas(self):
+        rev = self.fork_archive()
+        self.values.update(
+            ct_runtime_chonkcpp_instances=[
+                dict(name="a", model_ref="nemochonk-nano", gpu_index=2),
+                dict(name="b", model_ref="nemochonk-nano", gpu_index=3, port=self.second_endpoint()),
+            ],
+            ct_runtime_chonkcpp_models={"nemochonk-nano": {"model": self.values["ct_runtime_chonkcpp_model"]}},
+            ct_runtime_chonkcpp_load_balancer=dict(enabled=True, port=self.second_endpoint(),
+                                                 strategy="sticky_least_connections"),
+        )
+        self.play()
+        self.assertNotIn("/release.tar.gz", self.calls)
+        self.assertEqual(self.calls.count("/chonk_stats"), 2)
+        self.assertEqual(self.calls.count("/model.gguf"), 1)
+        self.assertEqual(self.calls.count("/v1/models"), 3)
+        for name, gpu in (("a", 2), ("b", 3)):
+            unit = (self.root / ("chonkcpp@" + name + ".service")).read_text()
+            self.assertIn("chonk-" + rev + "-linux-x64-cuda", unit)
+            self.assertIn(f"--gpu-index {gpu}", unit)
+            self.assertIn("--force-cmoe --shared-experts memfd", unit)
+        self.assertNotIn("restarted chonkcpp@", self.play())
+        self.assertFalse(self.chat_requests)
+
+    def test_fork_memfd(self):
+        self.fork_archive()
+        self.shared_stats.pop("memfd_scheduler_bytes")
+        self.assertIn("Check the pinned fork revision", self.play(False))
+        self.shared_stats["memfd_scheduler_bytes"] = 8192
+        self.shared_stats["groups_in_graph"] = 1
+        self.assertIn("Check the pinned fork revision", self.play(False))
+
+    def test_fork_safety(self):
+        self.values["ct_runtime_chonkcpp_shared_experts"] = "memfd"
+        self.assertIn("require the fork archive", self.play(False))
+        self.fork_archive()
+        with patch.dict(self.values, ct_runtime_chonkcpp_shared_experts="auto"):
+            self.assertIn("pinned fork supports only", self.play(False))
+        with patch.dict(self.values, ct_runtime_chonkcpp_verify_model_hash=False):
+            self.assertIn("model hash verification", self.play(False))
+        self.values["ct_runtime_chonkcpp_fork_sha256"] = "a" * 64
+        self.assertIn("failed SHA-256 verification", self.play(False))
+        self.assertFalse(self.calls)
+        self.assertFalse(self.unit.exists())
+
+    def test_separate_model_arenas(self):
+        verify = runpy.run_path(str(ROLE / "files/check_replicas.py"))["verify"]
+        for ids, error in [([1, 1, 2], None), ([1, 2, 3], "different allocations"), ([1, 1, 1], "different model")]:
+            with patch.dict(verify.__globals__, arena=lambda _: next(it)):
+                it = iter(ids)
+                models = dict(a="q8", b="q8", c="q6")
+                if error:
+                    with self.assertRaisesRegex(SystemExit, error):
+                        verify(models)
+                else:
+                    verify(models)
+
+    def test_shared_ram_keeps_drafts_and_unshared_workers_private(self):
+        a, b, part, draft = [dict(name=name, size=1) for name in ("a", "b", "part", "draft")]
+        sources = {"one": dict(files=[a, part, draft], draft=draft), "two": dict(files=[b])}
+        files, overhead = PROBE["ram_plan"](sources, ["one", "two", "one", "one", "two"],
+                                            ["memfd", "memfd", "off", "memfd", "memfd"], 3)
+        self.assertEqual(files, [a, part, draft, b, a, part, draft, draft])
+        self.assertEqual(overhead, 13)
+        files, overhead = PROBE["ram_plan"](sources, ["two"] * 3, ["memfd", "off", "memfd"], 3)
+        self.assertEqual(files, [b, b])
+        self.assertEqual(overhead, 7)
 
     def test_conflicting_workers_are_rejected_before_download(self):
         workers = [dict(name="a", model_ref="nano"), dict(name="b", model_ref="nano", port=8132)]

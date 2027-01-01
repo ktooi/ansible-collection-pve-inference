@@ -693,6 +693,12 @@ replicas and a separate Qwen4 model in one CT. Each worker has its own
 systemd unit and optional supervision. The [optional router](roles/ct_runtime_load_balancer/README.md)
 selects a model by ID and can keep a session on one healthy replica.
 
+The [experimental fork trial](roles/ct_runtime_chonkcpp/README.md#shared-host-experts-experimental-fork)
+shares host expert weights across four GPU workers with one 512K slot each.
+The [Q8 example](examples/chonkcpp/shared-experts.yml) and optional
+[Q8/Q6 overlay](examples/chonkcpp/mixed-experts.yml) use a single
+endpoint with session affinity and load-aware placement.
+
 Use the [NFS settings](examples/chonkcpp/nfs.yml) for a pre-staged share.
 Mount it on PVE and bind it into the CT or mount it directly in a capable CT.
 GGUF downloads and SHA-256 checks are independently configurable.
